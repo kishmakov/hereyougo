@@ -1,6 +1,6 @@
 """A tiny client for the HereYouGo notification service."""
 
-from ._client import notify
+from ._client import telegram
 
-__all__ = ["notify"]
+__all__ = ["telegram"]
 __version__ = "0.0.2"
