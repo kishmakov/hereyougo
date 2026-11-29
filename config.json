@@ -1,0 +1,4 @@
+{
+  "remote_env_file": "/opt/hereyougo/hereyougo.env",
+  "remote_data_dir": "/opt/hereyougo/data"
+}

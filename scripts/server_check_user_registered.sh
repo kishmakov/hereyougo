@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-# Checks whether a user_id is registered in the database on the VM.
 # Usage: ./server_check_user_registered.sh <user_id>
 # Exits 0 if registered, 1 if not, 2 on usage error.
-# Note: an ID the server would reject as invalid is reported as "Not registered".
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-source "${ROOT_DIR}/scripts/common.sh"
+: "${HEREYOUGO_SERVER_SECRET:?HEREYOUGO_SERVER_SECRET is not set}"
 
 SSH_TARGET="${SSH_TARGET:-GC}"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REMOTE_DATA_DIR="${REMOTE_DATA_DIR:-$(jq -r .remote_data_dir "${ROOT_DIR}/config.json")}"
 
 if [[ $# -ne 1 ]]; then
   echo "Usage: $0 <user_id>" >&2
@@ -16,16 +15,24 @@ if [[ $# -ne 1 ]]; then
 fi
 USER_ID="$1"
 
-# The user_id travels over stdin, so it never passes through the remote shell.
-# The lookup reuses the server's own hashing with the container's REGISTRY_SECRET.
-printf '%s' "${USER_ID}" | ssh "${SSH_TARGET}" \
-  "docker exec -i -w /app '${CONTAINER_NAME}' python -c '
-import sys
-import server
+# Same hashing as server.user_id_hash: sha256(secret + user_id).
+USER_ID_HASH="$(printf '%s%s' "${HEREYOUGO_SERVER_SECRET}" "${USER_ID}" | sha256sum | cut -d' ' -f1)"
 
-user_id = sys.stdin.read()
-if server.resolve_chat_id(user_id) is None:
-    print(f\"Not registered: {user_id}\")
-    sys.exit(1)
-print(f\"Registered: {user_id}\")
-'"
+status=0
+ssh "${SSH_TARGET}" "python3 - '${REMOTE_DATA_DIR}/registry.sqlite3' '${USER_ID_HASH}'" <<'EOF' || status=$?
+import sqlite3
+import sys
+
+db_path, user_id_hash = sys.argv[1], bytes.fromhex(sys.argv[2])
+connection = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+row = connection.execute(
+    "SELECT 1 FROM registrations WHERE user_id_hash = ?", (user_id_hash,)
+).fetchone()
+sys.exit(0 if row else 1)
+EOF
+
+case "${status}" in
+  0) echo "Registered: ${USER_ID}" ;;
+  1) echo "Not registered: ${USER_ID}" ;;
+esac
+exit "${status}"
