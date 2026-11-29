@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import http_api
 import server
 
 
@@ -16,13 +17,10 @@ class RegistryTests(unittest.TestCase):
             str(Path(self.temporary_directory.name, "registry.sqlite3")),
         )
         self.secret_patch = patch.object(server, "REGISTRY_SECRET", "test-secret")
-        self.token_patch = patch.object(server, "NOTIFY_TOKEN", None)
         self.database_patch.start()
         self.secret_patch.start()
-        self.token_patch.start()
         self.addCleanup(self.database_patch.stop)
         self.addCleanup(self.secret_patch.stop)
-        self.addCleanup(self.token_patch.stop)
         server.initialize_database()
 
     def test_registration_is_bidirectional_and_unique(self):
@@ -87,7 +85,7 @@ class RegistryTests(unittest.TestCase):
 
 class RequestParsingTests(unittest.TestCase):
     def handler(self, content_type, user_id=None):
-        handler = object.__new__(server.Handler)
+        handler = object.__new__(http_api.Handler)
         handler.headers = {"Content-Type": content_type}
         if user_id is not None:
             handler.headers["X-HereYouGo-User-ID"] = user_id

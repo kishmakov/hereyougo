@@ -2,22 +2,24 @@ import hashlib
 import json
 import os
 import re
-import secrets
 import sqlite3
+import sys
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import http_api
+
+
+VERSION = "0.0.3"
 
 BOT_KEY = os.environ.get("HEREYOUGO_BOT_KEY", "")
-NOTIFY_TOKEN = os.environ.get("NOTIFY_TOKEN")
-PORT = int(os.environ.get("HEREYOUGO_BOT_PORT", "8080"))
-REGISTRY_DB = os.environ.get("REGISTRY_DB", "/data/registry.sqlite3")
-REGISTRY_SECRET = os.environ.get("REGISTRY_SECRET", "")
+REGISTRY_SECRET = os.environ.get("HEREYOUGO_SERVER_SECRET", "")
+
+REGISTRY_DB = "/data/registry.sqlite3"
 DELIVERY_RATE = float(os.environ.get("DELIVERY_RATE", "25"))
 DELIVERY_WORKERS = int(os.environ.get("DELIVERY_WORKERS", "8"))
 
@@ -375,109 +377,11 @@ def bot_polling_loop():
             time.sleep(2)
 
 
-class Handler(BaseHTTPRequestHandler):
-    server_version = "HereYouGo/0.2"
-
-    def do_GET(self):
-        if self.path == "/health":
-            self._respond(200, {"status": "ok", "notifications": queue_counts()})
-            return
-        self._respond(404, {"error": "not found"})
-
-    def do_POST(self):
-        if self.path != "/notify":
-            self._respond(404, {"error": "not found"})
-            return
-
-        if NOTIFY_TOKEN:
-            auth = self.headers.get("Authorization", "")
-            expected = f"Bearer {NOTIFY_TOKEN}"
-            if not secrets.compare_digest(auth, expected):
-                self._respond(401, {"error": "unauthorized"})
-                return
-
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-        except ValueError:
-            self._respond(400, {"error": "invalid content length"})
-            return
-        if length < 0:
-            self._respond(400, {"error": "invalid content length"})
-            return
-        if length > 64 * 1024:
-            self._respond(413, {"error": "request too large"})
-            return
-
-        raw_body = self.rfile.read(length)
-        user_id, text = self._notification(raw_body)
-        if not user_id or not USER_ID_RE.fullmatch(user_id):
-            self._respond(400, {"error": "invalid or missing user_id"})
-            return
-        if not text:
-            self._respond(400, {"error": "empty notification"})
-            return
-        if len(text) > 4096:
-            self._respond(400, {"error": "notification exceeds 4096 characters"})
-            return
-
-        try:
-            chat_id = resolve_chat_id(user_id)
-        except sqlite3.Error as exc:
-            print(f"Registry lookup failed: {exc}", flush=True)
-            self._respond(503, {"error": "registry unavailable"})
-            return
-        if chat_id is None:
-            self._respond(404, {"error": "unknown user_id"})
-            return
-
-        try:
-            notification_id = enqueue_notification(chat_id, text)
-        except sqlite3.Error as exc:
-            print(f"Queue write failed: {exc}", flush=True)
-            self._respond(503, {"error": "queue unavailable"})
-            return
-        self._respond(
-            202,
-            {"status": "queued", "notification_id": notification_id},
-        )
-
-    def log_message(self, fmt, *args):
-        print(f"{self.address_string()} - {fmt % args}", flush=True)
-
-    def _notification(self, raw_body):
-        if not raw_body:
-            return "", ""
-
-        content_type = self.headers.get("Content-Type", "")
-        if "application/json" in content_type:
-            try:
-                payload = json.loads(raw_body.decode("utf-8"))
-            except (json.JSONDecodeError, UnicodeDecodeError):
-                return "", ""
-            if not isinstance(payload, dict):
-                return "", ""
-            user_id = str(payload.get("user_id") or "").strip()
-            text = str(payload.get("text") or payload.get("message") or "").strip()
-            return user_id, text
-
-        user_id = self.headers.get("X-HereYouGo-User-ID", "").strip()
-        text = raw_body.decode("utf-8", errors="replace").strip()
-        return user_id, text
-
-    def _respond(self, status, payload):
-        body = json.dumps(payload).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-
 def main():
     if not BOT_KEY:
         raise RuntimeError("HEREYOUGO_BOT_KEY is not set")
     if not REGISTRY_SECRET:
-        raise RuntimeError("REGISTRY_SECRET is not set")
+        raise RuntimeError("HEREYOUGO_SERVER_SECRET is not set")
     if DELIVERY_RATE <= 0 or DELIVERY_RATE > 30:
         raise RuntimeError("DELIVERY_RATE must be greater than 0 and at most 30")
     if DELIVERY_WORKERS <= 0 or DELIVERY_WORKERS > 32:
@@ -492,9 +396,9 @@ def main():
         ).start()
     threading.Thread(target=bot_polling_loop, name="bot-polling", daemon=True).start()
 
-    server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
-    print(f"Listening on :{PORT}; database: {REGISTRY_DB}", flush=True)
-    server.serve_forever()
+    print(f"HereYouGo server {VERSION}", flush=True)
+    print(f"Database: {REGISTRY_DB}", flush=True)
+    http_api.serve(sys.modules[__name__])
 
 
 if __name__ == "__main__":
