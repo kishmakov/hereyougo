@@ -1,18 +1,27 @@
 #!/usr/bin/env bash
-# Set SKIP_UPLOAD=1 to only build and test.
+# Build, test and upload the client package using the supplied repository settings.
 set -euo pipefail
+
+if (( $# != 6 )); then
+  echo "Usage: $0 REPOSITORY UPLOAD_URL PROJECT_URL USERNAME TOKEN_NAME_VAR TOKEN_VALUE_VAR" >&2
+  exit 2
+fi
+
+repository="$1"
+upload_url="$2"
+project_url="$3"
+upload_username="$4"
+token_name_var="$5"
+token_value_var="$6"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PACKAGE_DIR="${ROOT_DIR}/python-package"
-TEST_PYPI_URL="https://test.pypi.org/legacy/"
 
 # Baked into the package by setup.py.
 : "${HEREYOUGO_VM_IP:?HEREYOUGO_VM_IP is not set}"
 : "${HEREYOUGO_BOT_PORT:?HEREYOUGO_BOT_PORT is not set}"
-if [[ -z "${SKIP_UPLOAD:-}" ]]; then
-  : "${PYPI_TEST_TOKEN_NAME:?PYPI_TEST_TOKEN_NAME is not set}"
-  : "${PYPI_TEST_TOKEN_VALUE:?PYPI_TEST_TOKEN_VALUE is not set}"
-fi
+token_name="${!token_name_var:?${token_name_var} is not set}"
+token_value="${!token_value_var:?${token_value_var} is not set}"
 
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "${WORK_DIR}"' EXIT
@@ -36,18 +45,12 @@ echo "==> Testing built wheel"
   "${PYTHON}" -m unittest discover -s "${PACKAGE_DIR}/tests" -t "${PACKAGE_DIR}/tests" -v
 )
 
-if [[ -n "${SKIP_UPLOAD:-}" ]]; then
-  echo "==> SKIP_UPLOAD is set, not uploading"
-  exit 0
-fi
-
-echo "==> Uploading to TestPyPI using token '${PYPI_TEST_TOKEN_NAME}'"
-# PyPI API tokens always authenticate with the username "__token__".
-TWINE_USERNAME="__token__" \
-TWINE_PASSWORD="${PYPI_TEST_TOKEN_VALUE}" \
+echo "==> Uploading to ${repository} using token '${token_name}'"
+TWINE_USERNAME="${upload_username}" \
+TWINE_PASSWORD="${token_value}" \
   "${PYTHON}" -m twine upload \
     --non-interactive \
-    --repository-url "${TEST_PYPI_URL}" \
+    --repository-url "${upload_url}" \
     "${PACKAGE_DIR}"/dist/*
 
-echo "Deployed to https://test.pypi.org/project/hereyougo/"
+echo "Deployed to ${project_url}"
