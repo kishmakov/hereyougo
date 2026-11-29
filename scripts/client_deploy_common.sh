@@ -18,8 +18,8 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PACKAGE_DIR="${ROOT_DIR}/python-package"
 
 # Baked into the package by setup.py.
-: "${HEREYOUGO_VM_IP:?HEREYOUGO_VM_IP is not set}"
-: "${HEREYOUGO_BOT_PORT:?HEREYOUGO_BOT_PORT is not set}"
+: "${HEREYOUGO_SERVER_IP:?HEREYOUGO_SERVER_IP is not set}"
+: "${HEREYOUGO_SERVER_PORT:?HEREYOUGO_SERVER_PORT is not set}"
 token_name="${!token_name_var:?${token_name_var} is not set}"
 token_value="${!token_value_var:?${token_value_var} is not set}"
 

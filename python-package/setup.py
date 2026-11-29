@@ -12,11 +12,11 @@ from setuptools.command.build_py import build_py
 class BuildPyWithServer(build_py):
     def run(self):
         super().run()
-        host = os.environ.get("HEREYOUGO_VM_IP")
-        port = os.environ.get("HEREYOUGO_BOT_PORT")
+        host = os.environ.get("HEREYOUGO_SERVER_IP")
+        port = os.environ.get("HEREYOUGO_SERVER_PORT")
         if not host or not port:
             raise SystemExit(
-                "HEREYOUGO_VM_IP and HEREYOUGO_BOT_PORT must be set to build "
+                "HEREYOUGO_SERVER_IP and HEREYOUGO_SERVER_PORT must be set to build "
                 "hereyougo"
             )
         target = Path(self.build_lib, "hereyougo", "_server.py")

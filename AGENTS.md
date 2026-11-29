@@ -16,10 +16,11 @@ Use this command to access Euler computational cluster from ETH:
 Secrets should not be committed in the repository. They only can be saved in the
 bundled Docker image. On dev machine they are stored in environment as follows:
 
-- `HEREYOUGO_BOT_PORT` for open port on VM to listen
-- `HEREYOUGO_BOT_KEY` for Telegram Bot key
-- `HEREYOUGO_VM_IP` for static IP of VM
+- `HEREYOUGO_SERVER_PORT` for open port on VM to listen
+- `HEREYOUGO_SERVER_IP` for static IP of VM
+- `HEREYOUGO_SERVER_SECRET` for salting hashed user IDs in the registry
 - `HEREYOUGO_PROJECT_ID` for project ID at Google cloud
+- `HEREYOUGO_BOT_KEY` for Telegram Bot key
 
 
 ## Working Guidelines
