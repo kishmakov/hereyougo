@@ -8,15 +8,17 @@ source "${ROOT_DIR}/scripts/common.sh"
 : "${HEREYOUGO_SERVER_SECRET:?HEREYOUGO_SERVER_SECRET is not set}"
 : "${HEREYOUGO_BOT_KEY:?HEREYOUGO_BOT_KEY is not set}"
 
-DELIVERY_RATE="$(jq -er .delivery_rate "${ROOT_DIR}/config.json")"
-DELIVERY_WORKERS="$(jq -er .delivery_workers "${ROOT_DIR}/config.json")"
+TELEGRAM_DELIVERY_RATE="$(jq -er .telegram_delivery_rate "${ROOT_DIR}/config.json")"
+SERVER_REGISTRY_PATH="$(jq -er .server_registry_path "${ROOT_DIR}/config.json")"
+TELEGRAM_MAX_MESSAGE_LENGTH="$(jq -er .telegram_max_message_length "${ROOT_DIR}/config.json")"
 
 docker build \
-  --build-arg "HEREYOUGO_SERVER_PORT=${HEREYOUGO_SERVER_PORT}" \
-  --build-arg "HEREYOUGO_SERVER_SECRET=${HEREYOUGO_SERVER_SECRET}" \
-  --build-arg "HEREYOUGO_BOT_KEY=${HEREYOUGO_BOT_KEY}" \
-  --build-arg "DELIVERY_RATE=${DELIVERY_RATE}" \
-  --build-arg "DELIVERY_WORKERS=${DELIVERY_WORKERS}" \
+  --build-arg "BOT_KEY=${HEREYOUGO_BOT_KEY}" \
+  --build-arg "SERVER_PORT=${HEREYOUGO_SERVER_PORT}" \
+  --build-arg "SERVER_REGISTRY_PATH=${SERVER_REGISTRY_PATH}" \
+  --build-arg "SERVER_SECRET=${HEREYOUGO_SERVER_SECRET}" \
+  --build-arg "TELEGRAM_DELIVERY_RATE=${TELEGRAM_DELIVERY_RATE}" \
+  --build-arg "TELEGRAM_MAX_MESSAGE_LENGTH=${TELEGRAM_MAX_MESSAGE_LENGTH}" \
   -t "${IMAGE_URI}" \
   "${ROOT_DIR}"
 echo "Built ${IMAGE_URI}"

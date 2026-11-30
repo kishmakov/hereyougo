@@ -4,9 +4,9 @@ import sqlite3
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
-PORT = int(os.environ["HEREYOUGO_SERVER_PORT"])
+SERVER_PORT = int(os.environ["SERVER_PORT"])
 MAX_BODY_SIZE = 64 * 1024
-MAX_TEXT_LENGTH = 4096
+MAX_MESSAGE_LENGTH = int(os.environ["TELEGRAM_MAX_MESSAGE_LENGTH"])
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -48,8 +48,8 @@ class Handler(BaseHTTPRequestHandler):
         if not text:
             self._respond(400, {"error": "empty notification"})
             return
-        if len(text) > MAX_TEXT_LENGTH:
-            self._respond(400, {"error": "notification exceeds 4096 characters"})
+        if len(text) > MAX_MESSAGE_LENGTH:
+            self._respond(400, {"error": f"notification exceeds {MAX_MESSAGE_LENGTH} characters"})
             return
 
         try:
@@ -111,7 +111,7 @@ def serve(backend):
     backend must provide VERSION, USER_ID_RE, resolve_chat_id, enqueue_notification
     and queue_counts.
     """
-    server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    server = ThreadingHTTPServer(("0.0.0.0", SERVER_PORT), Handler)
     server.backend = backend
-    print(f"Listening on :{PORT}", flush=True)
+    print(f"Listening on :{SERVER_PORT}", flush=True)
     server.serve_forever()

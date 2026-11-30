@@ -16,12 +16,10 @@ import http_api
 
 VERSION = "0.0.3"
 
-BOT_KEY = os.environ["HEREYOUGO_BOT_KEY"]
-REGISTRY_SECRET = os.environ["HEREYOUGO_SERVER_SECRET"]
-
-REGISTRY_DB = "/data/registry.sqlite3"
-DELIVERY_RATE = float(os.environ["DELIVERY_RATE"])
-DELIVERY_WORKERS = int(os.environ["DELIVERY_WORKERS"])
+BOT_KEY = os.environ["BOT_KEY"]
+SERVER_REGISTRY_PATH = os.environ["SERVER_REGISTRY_PATH"]
+SERVER_SECRET = os.environ["SERVER_SECRET"]
+TELEGRAM_DELIVERY_RATE = float(os.environ["TELEGRAM_DELIVERY_RATE"])
 
 USER_ID_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_-]{2,63}"
 USER_ID_RE = re.compile(USER_ID_PATTERN)
@@ -49,7 +47,7 @@ class TelegramError(Exception):
 
 
 def database():
-    connection = sqlite3.connect(REGISTRY_DB, timeout=5)
+    connection = sqlite3.connect(SERVER_REGISTRY_PATH, timeout=5)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     connection.execute("PRAGMA busy_timeout = 5000")
@@ -57,7 +55,7 @@ def database():
 
 
 def initialize_database():
-    Path(REGISTRY_DB).parent.mkdir(parents=True, exist_ok=True)
+    Path(SERVER_REGISTRY_PATH).parent.mkdir(parents=True, exist_ok=True)
     with database() as connection:
         connection.execute("PRAGMA journal_mode = WAL")
         connection.execute("PRAGMA synchronous = NORMAL")
@@ -93,7 +91,7 @@ def initialize_database():
 
 
 def user_id_hash(user_id):
-    return hashlib.sha256((REGISTRY_SECRET + user_id).encode("utf-8")).digest()
+    return hashlib.sha256((SERVER_SECRET + user_id).encode("utf-8")).digest()
 
 
 def register_user(telegram_user_id, telegram_chat_id, user_id):
@@ -278,7 +276,7 @@ class DeliveryLimiter:
             )
 
 
-DELIVERY_LIMITER = DeliveryLimiter(DELIVERY_RATE)
+DELIVERY_LIMITER = DeliveryLimiter(TELEGRAM_DELIVERY_RATE)
 
 
 def delivery_loop():
@@ -380,24 +378,17 @@ def bot_polling_loop():
 def main():
     if not BOT_KEY:
         raise RuntimeError("HEREYOUGO_BOT_KEY is not set")
-    if not REGISTRY_SECRET:
-        raise RuntimeError("HEREYOUGO_SERVER_SECRET is not set")
-    if DELIVERY_RATE <= 0 or DELIVERY_RATE > 30:
-        raise RuntimeError("DELIVERY_RATE must be greater than 0 and at most 30")
-    if DELIVERY_WORKERS <= 0 or DELIVERY_WORKERS > 32:
-        raise RuntimeError("DELIVERY_WORKERS must be between 1 and 32")
+    if not SERVER_SECRET:
+        raise RuntimeError("SERVER_SECRET is not set")
+    if TELEGRAM_DELIVERY_RATE <= 0 or TELEGRAM_DELIVERY_RATE > 30:
+        raise RuntimeError("TELEGRAM_DELIVERY_RATE must be greater than 0 and at most 30")
 
     initialize_database()
-    for worker_id in range(DELIVERY_WORKERS):
-        threading.Thread(
-            target=delivery_loop,
-            name=f"delivery-{worker_id}",
-            daemon=True,
-        ).start()
+    threading.Thread(target=delivery_loop, name="delivery", daemon=True).start()
     threading.Thread(target=bot_polling_loop, name="bot-polling", daemon=True).start()
 
     print(f"HereYouGo server {VERSION}", flush=True)
-    print(f"Database: {REGISTRY_DB}", flush=True)
+    print(f"Database: {SERVER_REGISTRY_PATH}", flush=True)
     http_api.serve(sys.modules[__name__])
 
 
