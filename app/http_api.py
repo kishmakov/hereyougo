@@ -34,7 +34,7 @@ class NotificationHTTPServer(ThreadingHTTPServer):
         log.exception("Unhandled error while serving %s", client_address[0])
 
     def enqueue(self, notification_id, chat_id, text):
-        """Queue the notification; return None, or seconds to wait if rate limited."""
+        """Apply the same intake limit to every ID and queue only for registered chats."""
         key = self.backend.notification_id_hash(notification_id)
         with self._intake_lock:
             now = monotonic()
@@ -48,7 +48,8 @@ class NotificationHTTPServer(ThreadingHTTPServer):
             if deadline is not None:
                 return ceil(deadline - now)
 
-            self.backend.enqueue_notification(chat_id, text)
+            if chat_id is not None:
+                self.backend.enqueue_notification(chat_id, text)
             self._intake_deadlines[key] = monotonic() + self._intake_interval
             return None
 
@@ -62,8 +63,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            notifications = self.server.backend.queue_counts()
-            self._respond(200, {"status": "ok", "notifications": notifications})
+            # Public queue counts would expose which submissions reached the queue.
+            self._respond(200, {"status": "ok"})
             return
         self._respond(404, {"error": "not found"})
 
@@ -107,8 +108,7 @@ class Handler(BaseHTTPRequestHandler):
             self._respond(503, {"error": "registry unavailable"})
             return
         if chat_id is None:
-            self._respond(404, {"error": "unknown notification_id"})
-            return
+            log.info(f"Notification ID {notification_id} was not found")
 
         retry_after = self.server.enqueue(notification_id, chat_id, text)
         if retry_after is not None:
@@ -152,7 +152,7 @@ def serve(backend):
     """Listen for HTTP requests forever.
 
     backend must provide VERSION, NOTIFICATION_ID_RE, resolve_chat_id, notification_id_hash,
-    enqueue_notification and queue_counts.
+    and enqueue_notification.
     """
     intake_rate = float(os.environ["SERVER_INTAKE_RATE"])
     server = NotificationHTTPServer(("0.0.0.0", SERVER_PORT), backend, intake_rate)

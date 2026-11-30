@@ -173,24 +173,49 @@ class RegistryTests(unittest.TestCase):
             server.NOTIFICATIONS.claim(block=False).message, server.MSG_PRIVATE_CHAT_ONLY
         )
 
-    def test_http_rate_limit_is_per_id_and_concurrent(self):
-        self.assertTrue(server.register_user(200, "alice"))
-        self.assertTrue(server.register_user(201, "bob"))
+    def http_server(self):
         with patch.object(http_api.ThreadingHTTPServer, "__init__", return_value=None):
             http_server = http_api.NotificationHTTPServer(("localhost", 0), server, 1)
         self.enterContext(patch.object(http_api.Handler, "log_message"))
+        return http_server
+
+    def request(self, http_server, request_line, body=b""):
+        request = Mock()
+        request.makefile.return_value = BytesIO(
+            f"{request_line} HTTP/1.1\r\nContent-Type: application/json\r\n"
+            f"Content-Length: {len(body)}\r\n\r\n".encode() + body
+        )
+        http_api.Handler(request, ("127.0.0.1", 12345), http_server)
+        return b"".join(call.args[0] for call in request.sendall.call_args_list)
+
+    def post(self, http_server, notification_id):
+        body = json.dumps({"notification_id": notification_id, "text": "Job finished"}).encode()
+        response = self.request(http_server, "POST /telegram", body)
+        return int(response.split(b" ", 2)[1]), response
+
+    def test_unknown_id_is_silently_discarded(self):
+        self.assertTrue(server.register_user(200, "alice"))
+        http_server = self.http_server()
+        with patch.object(http_api, "monotonic", return_value=100), patch("time.time", return_value=100):
+            health_before = self.request(http_server, "GET /health")
+            for expected_status in (202, 429):
+                known = self.post(http_server, "alice")
+                with self.assertLogs(http_api.log, level="INFO") as logs:
+                    unknown = self.post(http_server, "missing-id")
+                self.assertEqual(unknown, known)
+                self.assertEqual(unknown[0], expected_status)
+                self.assertEqual([record.getMessage() for record in logs.records], ["Notification ID was not found"])
+            self.assertEqual(self.request(http_server, "GET /health"), health_before)
+        self.assertEqual(server.NOTIFICATIONS.claim(block=False).chat_id, 200)
+        self.assertIsNone(server.NOTIFICATIONS.claim(block=False))
+
+    def test_http_rate_limit_is_per_id_and_concurrent(self):
+        self.assertTrue(server.register_user(200, "alice"))
+        self.assertTrue(server.register_user(201, "bob"))
+        http_server = self.http_server()
 
         def post(notification_id):
-            body = json.dumps({"notification_id": notification_id, "text": "Job finished"}).encode()
-            request = Mock()
-            request.makefile.return_value = BytesIO(
-                b"POST /telegram HTTP/1.1\r\nContent-Type: application/json\r\n"
-                + f"Content-Length: {len(body)}\r\n\r\n".encode()
-                + body
-            )
-            http_api.Handler(request, ("127.0.0.1", 12345), http_server)
-            response = b"".join(call.args[0] for call in request.sendall.call_args_list)
-            return int(response.split(b" ", 2)[1]), response
+            return self.post(http_server, notification_id)
 
         with patch.object(http_api, "monotonic", return_value=100) as clock:
             with ThreadPoolExecutor(max_workers=4) as executor:
