@@ -13,7 +13,7 @@ def telegram(
 
     Args:
         user_id: The registered recipient's ID.
-        message: The message text to send.
+        message: The message text to send (max length 4096 characters).
         timeout: The network timeout in seconds. Defaults to 10.
         raise_: Propagate exceptions if true. Defaults to false.
 
