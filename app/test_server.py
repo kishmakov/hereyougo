@@ -41,22 +41,22 @@ class RegistryTests(unittest.TestCase):
         create_database(server.SERVER_REGISTRY_PATH)
 
     def test_registration_is_bidirectional_and_unique(self):
-        self.assertTrue(server.register_user(100, 200, "alice"))
+        self.assertTrue(server.register_user(200, "alice"))
         self.assertEqual(server.resolve_chat_id("alice"), 200)
 
         with server.database() as connection:
             stored_hash = connection.execute(
-                "SELECT notification_id_hash FROM registrations WHERE telegram_user_id = 100"
+                "SELECT notification_id_hash FROM registrations WHERE telegram_chat_id = 200"
             ).fetchone()["notification_id_hash"]
         self.assertEqual(len(stored_hash), 32)
         self.assertNotIn(b"alice", stored_hash)
 
-        self.assertFalse(server.register_user(101, 201, "alice"))
+        self.assertFalse(server.register_user(201, "alice"))
         self.assertEqual(server.resolve_chat_id("alice"), 200)
 
-        self.assertTrue(server.register_user(100, 202, "alice-new"))
+        self.assertTrue(server.register_user(200, "alice-new"))
         self.assertIsNone(server.resolve_chat_id("alice"))
-        self.assertEqual(server.resolve_chat_id("alice-new"), 202)
+        self.assertEqual(server.resolve_chat_id("alice-new"), 200)
 
     def test_database_is_never_created_by_server(self):
         missing = Path(self.temporary_directory.name, "missing.sqlite3")
@@ -113,7 +113,6 @@ class RegistryTests(unittest.TestCase):
                 "message": {
                     "text": "/register research-job",
                     "chat": {"id": 200, "type": "private"},
-                    "from": {"id": 100},
                 }
             }
         )
@@ -122,13 +121,12 @@ class RegistryTests(unittest.TestCase):
         self.assertIn("Registered", server.NOTIFICATIONS.claim(block=False).message)
 
     def test_duplicate_id_queues_rejection(self):
-        self.assertTrue(server.register_user(100, 200, "research-job"))
+        self.assertTrue(server.register_user(200, "research-job"))
         server.registration_reply(
             {
                 "message": {
                     "text": "/register research-job",
                     "chat": {"id": 201, "type": "private"},
-                    "from": {"id": 101},
                 }
             }
         )
@@ -137,8 +135,8 @@ class RegistryTests(unittest.TestCase):
         self.assertIn("already taken", server.NOTIFICATIONS.claim(block=False).message)
 
     def test_http_rate_limit_is_per_id_and_concurrent(self):
-        self.assertTrue(server.register_user(100, 200, "alice"))
-        self.assertTrue(server.register_user(101, 201, "bob"))
+        self.assertTrue(server.register_user(200, "alice"))
+        self.assertTrue(server.register_user(201, "bob"))
         with patch.object(http_api.ThreadingHTTPServer, "__init__", return_value=None):
             http_server = http_api.NotificationHTTPServer(("localhost", 0), server, 1)
         self.enterContext(patch.object(http_api.Handler, "log_message"))

@@ -66,24 +66,21 @@ def notification_id_hash(notification_id):
     return hashlib.sha256((SERVER_SECRET + notification_id).encode("utf-8")).digest()
 
 
-def register_user(telegram_user_id, telegram_chat_id, notification_id):
-    """Register or rename a user. Return False when the ID belongs to another user."""
+def register_user(telegram_chat_id, notification_id):
+    """Register or rename a private chat. Return False when the ID belongs to another chat."""
     now = time.time()
     try:
         with database() as connection:
             connection.execute(
                 """
                 INSERT INTO registrations (
-                    telegram_user_id, telegram_chat_id, notification_id_hash,
-                    created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(telegram_user_id) DO UPDATE SET
-                    telegram_chat_id = excluded.telegram_chat_id,
+                    telegram_chat_id, notification_id_hash, created_at, updated_at
+                ) VALUES (?, ?, ?, ?)
+                ON CONFLICT(telegram_chat_id) DO UPDATE SET
                     notification_id_hash = excluded.notification_id_hash,
                     updated_at = excluded.updated_at
                 """,
                 (
-                    telegram_user_id,
                     telegram_chat_id,
                     notification_id_hash(notification_id),
                     now,
@@ -282,10 +279,8 @@ def registration_reply(update):
         return
 
     chat = message.get("chat") or {}
-    sender = message.get("from") or {}
     chat_id = chat.get("id")
-    telegram_user_id = sender.get("id")
-    if chat_id is None or telegram_user_id is None:
+    if chat_id is None:
         return
 
     if chat.get("type") != "private":
@@ -300,7 +295,7 @@ def registration_reply(update):
     if command == "/register":
         if not NOTIFICATION_ID_RE.fullmatch(notification_id):
             reply = MSG_INVALID_ID
-        elif register_user(telegram_user_id, chat_id, notification_id):
+        elif register_user(chat_id, notification_id):
             reply = MSG_REGISTERED.format(notification_id=notification_id)
         else:
             reply = MSG_ID_TAKEN
