@@ -84,24 +84,15 @@ class RegistryTests(unittest.TestCase):
         self.assertIn("already taken", server.claim_notification()["message"])
 
 class RequestParsingTests(unittest.TestCase):
-    def handler(self, content_type, user_id=None):
+    def handler(self, content_type):
         handler = object.__new__(http_api.Handler)
         handler.headers = {"Content-Type": content_type}
-        if user_id is not None:
-            handler.headers["X-HereYouGo-User-ID"] = user_id
         return handler
 
     def test_json_notification(self):
         handler = self.handler("application/json")
         self.assertEqual(
             handler._notification(b'{"user_id":"alice","text":"done"}'),
-            ("alice", "done"),
-        )
-
-    def test_plain_text_notification(self):
-        handler = self.handler("text/plain", "alice")
-        self.assertEqual(
-            handler._notification(b"done"),
             ("alice", "done"),
         )
 

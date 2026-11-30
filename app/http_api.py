@@ -38,6 +38,9 @@ class Handler(BaseHTTPRequestHandler):
         if length > MAX_BODY_SIZE:
             self._respond(413, {"error": "request too large"})
             return
+        if "application/json" not in self.headers.get("Content-Type", ""):
+            self._respond(415, {"error": "content type must be application/json"})
+            return
 
         backend = self.server.backend
         raw_body = self.rfile.read(length)
@@ -79,21 +82,14 @@ class Handler(BaseHTTPRequestHandler):
     def _notification(self, raw_body):
         if not raw_body:
             return "", ""
-
-        content_type = self.headers.get("Content-Type", "")
-        if "application/json" in content_type:
-            try:
-                payload = json.loads(raw_body.decode("utf-8"))
-            except (json.JSONDecodeError, UnicodeDecodeError):
-                return "", ""
-            if not isinstance(payload, dict):
-                return "", ""
-            user_id = str(payload.get("user_id") or "").strip()
-            text = str(payload.get("text") or payload.get("message") or "").strip()
-            return user_id, text
-
-        user_id = self.headers.get("X-HereYouGo-User-ID", "").strip()
-        text = raw_body.decode("utf-8", errors="replace").strip()
+        try:
+            payload = json.loads(raw_body.decode("utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return "", ""
+        if not isinstance(payload, dict):
+            return "", ""
+        user_id = str(payload.get("user_id") or "").strip()
+        text = str(payload.get("text") or "").strip()
         return user_id, text
 
     def _respond(self, status, payload):
