@@ -35,7 +35,11 @@ MSG_ID_DESCRIPTION = (
     "Use 3-64 letters (case-sensitive), numbers, "
     f"underscores, or hyphens (regex: {NOTIFICATION_ID_PATTERN}). Remember it: server will only keep a hash of it."
 )
-MSG_HELP = "Choose/update your unique ID with /register <id>.\n\n" + MSG_ID_DESCRIPTION
+MSG_HELP = (
+    "/register <id> — Choose or update your unique notification ID\n"
+    "/unregister — Remove your notification ID from bot’s registry\n\n"
+    + MSG_ID_DESCRIPTION
+)
 MSG_PRIVATE_CHAT_ONLY = "Registration is only available in a private chat."
 MSG_INVALID_ID = (
     "Invalid ID. Use 3-64 characters: letters, numbers, underscores, "
@@ -43,6 +47,8 @@ MSG_INVALID_ID = (
 )
 MSG_REGISTERED = "Registered."
 MSG_ID_TAKEN = "That ID is already taken. Please choose another one."
+MSG_UNREGISTERED = "Unregistered."
+MSG_NOT_REGISTERED = "You don't have a registered notification ID."
 
 
 class TelegramError(Exception):
@@ -93,6 +99,15 @@ def register_user(telegram_chat_id, notification_id):
     except sqlite3.IntegrityError:
         return False
     return True
+
+
+def unregister_user(telegram_chat_id):
+    """Remove a private chat's registration. Return whether it existed."""
+    with database() as connection:
+        result = connection.execute(
+            "DELETE FROM registrations WHERE telegram_chat_id = ?", (telegram_chat_id,)
+        )
+        return result.rowcount == 1
 
 
 def resolve_chat_id(notification_id):
@@ -302,6 +317,8 @@ def registration_reply(update):
             reply = MSG_REGISTERED.format(notification_id=notification_id)
         else:
             reply = MSG_ID_TAKEN
+    elif command == "/unregister":
+        reply = MSG_UNREGISTERED if unregister_user(chat_id) else MSG_NOT_REGISTERED
     else: # "/start", "/help"
         reply = MSG_HELP
 

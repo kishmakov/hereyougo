@@ -134,6 +134,45 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(server.resolve_chat_id("research-job"), 200)
         self.assertIn("already taken", server.NOTIFICATIONS.claim(block=False).message)
 
+    def test_unregister_command_removes_only_the_calling_chats_registration(self):
+        self.assertTrue(server.register_user(200, "alice"))
+        self.assertTrue(server.register_user(201, "bob"))
+        update = {
+            "message": {
+                "text": "/unregister",
+                "chat": {"id": 200, "type": "private"},
+            }
+        }
+
+        server.registration_reply(update)
+        self.assertIsNone(server.resolve_chat_id("alice"))
+        self.assertEqual(server.resolve_chat_id("bob"), 201)
+        self.assertEqual(
+            server.NOTIFICATIONS.claim(block=False).message, server.MSG_UNREGISTERED
+        )
+
+        server.registration_reply(update)
+        self.assertEqual(
+            server.NOTIFICATIONS.claim(block=False).message, server.MSG_NOT_REGISTERED
+        )
+        self.assertTrue(server.register_user(202, "alice"))
+
+    def test_unregister_command_requires_a_private_chat(self):
+        self.assertTrue(server.register_user(200, "alice"))
+        server.registration_reply(
+            {
+                "message": {
+                    "text": "/unregister",
+                    "chat": {"id": 200, "type": "group"},
+                }
+            }
+        )
+
+        self.assertEqual(server.resolve_chat_id("alice"), 200)
+        self.assertEqual(
+            server.NOTIFICATIONS.claim(block=False).message, server.MSG_PRIVATE_CHAT_ONLY
+        )
+
     def test_http_rate_limit_is_per_id_and_concurrent(self):
         self.assertTrue(server.register_user(200, "alice"))
         self.assertTrue(server.register_user(201, "bob"))
