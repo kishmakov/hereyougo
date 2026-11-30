@@ -25,9 +25,9 @@ class NotificationHTTPServer(ThreadingHTTPServer):
         self._intake_lock = Lock()
         super().__init__(address, Handler)
 
-    def enqueue(self, user_id, chat_id, text):
+    def enqueue(self, notification_id, chat_id, text):
         """Queue the notification; return None, or seconds to wait if rate limited."""
-        key = self.backend.user_id_hash(user_id)
+        key = self.backend.notification_id_hash(notification_id)
         with self._intake_lock:
             now = monotonic()
             while self._intake_deadlines:
@@ -81,9 +81,9 @@ class Handler(BaseHTTPRequestHandler):
 
         backend = self.server.backend
         raw_body = self.rfile.read(length)
-        user_id, text = self._notification(raw_body)
-        if not user_id or not backend.USER_ID_RE.fullmatch(user_id):
-            self._respond(400, {"error": "invalid or missing user_id"})
+        notification_id, text = self._notification(raw_body)
+        if not notification_id or not backend.NOTIFICATION_ID_RE.fullmatch(notification_id):
+            self._respond(400, {"error": "invalid or missing notification_id"})
             return
         if not text:
             self._respond(400, {"error": "empty notification"})
@@ -93,16 +93,16 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         try:
-            chat_id = backend.resolve_chat_id(user_id)
+            chat_id = backend.resolve_chat_id(notification_id)
         except sqlite3.Error as exc:
             print(f"Registry lookup failed: {exc}", flush=True)
             self._respond(503, {"error": "registry unavailable"})
             return
         if chat_id is None:
-            self._respond(404, {"error": "unknown user_id"})
+            self._respond(404, {"error": "unknown notification_id"})
             return
 
-        retry_after = self.server.enqueue(user_id, chat_id, text)
+        retry_after = self.server.enqueue(notification_id, chat_id, text)
         if retry_after is not None:
             self._respond(429, {"error": "rate limit exceeded"}, retry_after=retry_after)
             return
@@ -121,9 +121,9 @@ class Handler(BaseHTTPRequestHandler):
             return "", ""
         if not isinstance(payload, dict):
             return "", ""
-        user_id = str(payload.get("user_id") or "").strip()
+        notification_id = str(payload.get("notification_id") or "").strip()
         text = str(payload.get("text") or "").strip()
-        return user_id, text
+        return notification_id, text
 
     def _respond(self, status, payload, *, retry_after=None):
         body = json.dumps(payload).encode("utf-8")
@@ -139,7 +139,7 @@ class Handler(BaseHTTPRequestHandler):
 def serve(backend):
     """Listen for HTTP requests forever.
 
-    backend must provide VERSION, USER_ID_RE, resolve_chat_id, user_id_hash,
+    backend must provide VERSION, NOTIFICATION_ID_RE, resolve_chat_id, notification_id_hash,
     enqueue_notification and queue_counts.
     """
     intake_rate = float(os.environ["SERVER_INTAKE_RATE"])

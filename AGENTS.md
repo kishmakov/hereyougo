@@ -18,7 +18,7 @@ bundled Docker image. On dev machine they are stored in environment as follows:
 
 - `HEREYOUGO_SERVER_PORT` for open port on VM to listen
 - `HEREYOUGO_SERVER_IP` for static IP of VM
-- `HEREYOUGO_SERVER_SECRET` for salting hashed user IDs in the registry
+- `HEREYOUGO_SERVER_SECRET` for salting hashed notification IDs in the registry
 - `HEREYOUGO_PROJECT_ID` for project ID at Google cloud
 - `HEREYOUGO_BOT_KEY` for Telegram Bot key
 

@@ -7,12 +7,12 @@ from ._server import HOST, PORT  # generated at build time by setup.py
 
 
 def telegram(
-    user_id: str, message: str, *, timeout: float = 10, raise_: bool = False
+    notification_id: str, message: str, *, timeout: float = 10, raise_: bool = False
 ) -> None:
     """Send a message to a registered recipient.
 
     Args:
-        user_id: The registered recipient's ID.
+        notification_id: The registered recipient's ID.
         message: The message text to send (max length 4096 characters).
         timeout: The network timeout in seconds. Defaults to 10.
         raise_: Propagate exceptions if true. Defaults to false.
@@ -25,7 +25,7 @@ def telegram(
     try:
         request = urllib.request.Request(
             f"http://{HOST}:{PORT}/telegram",
-            data=json.dumps({"user_id": user_id, "text": message}).encode("utf-8"),
+            data=json.dumps({"notification_id": notification_id, "text": message}).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",
         )

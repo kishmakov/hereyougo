@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -9,6 +10,16 @@ from unittest.mock import Mock, patch
 
 import http_api
 import server
+
+
+MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "db" / "migrations"
+
+
+def create_database(path):
+    with sqlite3.connect(path) as connection:
+        for migration in sorted(MIGRATIONS_DIR.glob("*.sql")):
+            connection.executescript(migration.read_text())
+    connection.close()
 
 
 class RegistryTests(unittest.TestCase):
@@ -27,7 +38,7 @@ class RegistryTests(unittest.TestCase):
         self.addCleanup(self.database_patch.stop)
         self.addCleanup(self.secret_patch.stop)
         self.enterContext(patch.object(server, "NOTIFICATIONS", server.NotificationQueue()))
-        server.initialize_database()
+        create_database(server.SERVER_REGISTRY_PATH)
 
     def test_registration_is_bidirectional_and_unique(self):
         self.assertTrue(server.register_user(100, 200, "alice"))
@@ -35,8 +46,8 @@ class RegistryTests(unittest.TestCase):
 
         with server.database() as connection:
             stored_hash = connection.execute(
-                "SELECT user_id_hash FROM registrations WHERE telegram_user_id = 100"
-            ).fetchone()["user_id_hash"]
+                "SELECT notification_id_hash FROM registrations WHERE telegram_user_id = 100"
+            ).fetchone()["notification_id_hash"]
         self.assertEqual(len(stored_hash), 32)
         self.assertNotIn(b"alice", stored_hash)
 
@@ -46,6 +57,13 @@ class RegistryTests(unittest.TestCase):
         self.assertTrue(server.register_user(100, 202, "alice-new"))
         self.assertIsNone(server.resolve_chat_id("alice"))
         self.assertEqual(server.resolve_chat_id("alice-new"), 202)
+
+    def test_database_is_never_created_by_server(self):
+        missing = Path(self.temporary_directory.name, "missing.sqlite3")
+        with patch.object(server, "SERVER_REGISTRY_PATH", str(missing)):
+            with self.assertRaises(sqlite3.OperationalError):
+                server.resolve_chat_id("alice")
+        self.assertFalse(missing.exists())
 
     def test_notifications_use_memory(self):
         with server.database() as connection:
@@ -125,8 +143,8 @@ class RegistryTests(unittest.TestCase):
             http_server = http_api.NotificationHTTPServer(("localhost", 0), server, 1)
         self.enterContext(patch.object(http_api.Handler, "log_message"))
 
-        def post(user_id):
-            body = json.dumps({"user_id": user_id, "text": "Job finished"}).encode()
+        def post(notification_id):
+            body = json.dumps({"notification_id": notification_id, "text": "Job finished"}).encode()
             request = Mock()
             request.makefile.return_value = BytesIO(
                 b"POST /telegram HTTP/1.1\r\nContent-Type: application/json\r\n"
@@ -160,7 +178,7 @@ class RequestParsingTests(unittest.TestCase):
     def test_json_notification(self):
         handler = self.handler("application/json")
         self.assertEqual(
-            handler._notification(b'{"user_id":"alice","text":"done"}'),
+            handler._notification(b'{"notification_id":"alice","text":"done"}'),
             ("alice", "done"),
         )
 

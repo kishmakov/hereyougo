@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Sends a test notification to USER_ID with the most recent hereyougo package
+# Sends a test notification to NOTIFICATION_ID with the most recent hereyougo package
 # published on TestPyPI. Check the notification manually in Telegram.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TEST_PYPI_INDEX="https://test.pypi.org/simple/"
 TEST_PYPI_JSON="https://test.pypi.org/pypi/hereyougo/json"
-USER_ID="KirillShmakov"
+NOTIFICATION_ID="KirillShmakov"
 
-echo "==> Checking that ${USER_ID} is registered on the server"
-if ! "${SCRIPT_DIR}/server_check_user_registered.sh" "${USER_ID}"; then
-  echo "ERROR: ${USER_ID} is not in the database; no notification would arrive." >&2
+echo "==> Checking that ${NOTIFICATION_ID} is registered on the server"
+if ! "${SCRIPT_DIR}/server_check_notification_id_registered.sh" "${NOTIFICATION_ID}"; then
+  echo "ERROR: ${NOTIFICATION_ID} is not in the database; no notification would arrive." >&2
   exit 1
 fi
 
@@ -29,14 +29,14 @@ PYTHON="${WORK_DIR}/venv/bin/python"
   --index-url "${TEST_PYPI_INDEX}" \
   "hereyougo==${VERSION}"
 
-echo "==> Sending test notification to ${USER_ID}"
+echo "==> Sending test notification to ${NOTIFICATION_ID}"
 # Run outside the source tree so the installed package is what gets used.
 (
   cd "${WORK_DIR}"
   "${PYTHON}" -c "
 from hereyougo import telegram
 
-telegram('${USER_ID}', 'Hello from HereYouGo ${VERSION}! Sent at $(date '+%Y-%m-%d %H:%M:%S %Z').')
+telegram('${NOTIFICATION_ID}', 'Hello from HereYouGo ${VERSION}! Sent at $(date '+%Y-%m-%d %H:%M:%S %Z').')
 "
 )
 

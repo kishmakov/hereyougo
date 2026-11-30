@@ -7,5 +7,5 @@
    ```python
    from hereyougo import telegram
 
-   telegram("my-notification-id", "Training finished")
+   telegram("notification-id", "Training finished")
    ```

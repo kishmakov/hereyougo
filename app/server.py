@@ -25,12 +25,12 @@ SERVER_REGISTRY_PATH = os.environ["SERVER_REGISTRY_PATH"]
 SERVER_SECRET = os.environ["SERVER_SECRET"]
 TELEGRAM_DELIVERY_RATE = float(os.environ["TELEGRAM_DELIVERY_RATE"])
 
-USER_ID_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_-]{2,63}"
-USER_ID_RE = re.compile(USER_ID_PATTERN)
+NOTIFICATION_ID_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_-]{2,63}"
+NOTIFICATION_ID_RE = re.compile(NOTIFICATION_ID_PATTERN)
 
 MSG_ID_DESCRIPTION = (
     "Use 3-64 letters (case-sensitive), numbers, "
-    f"underscores, or hyphens (regex: {USER_ID_PATTERN}). Remember it: server will only keep a hash of it."
+    f"underscores, or hyphens (regex: {NOTIFICATION_ID_PATTERN}). Remember it: server will only keep a hash of it."
 )
 MSG_HELP = "Choose/update your unique ID with /register <id>.\n\n" + MSG_ID_DESCRIPTION
 MSG_PRIVATE_CHAT_ONLY = "Registration is only available in a private chat."
@@ -50,36 +50,23 @@ class TelegramError(Exception):
 
 
 def database():
-    connection = sqlite3.connect(SERVER_REGISTRY_PATH, timeout=5)
+    # mode=rw: never create the DB here. Schema lives in db/migrations and is
+    # applied by scripts/server_init_db.sh.
+    connection = sqlite3.connect(
+        f"file:{SERVER_REGISTRY_PATH}?mode=rw", uri=True, timeout=5
+    )
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     connection.execute("PRAGMA busy_timeout = 5000")
+    connection.execute("PRAGMA synchronous = NORMAL")
     return connection
 
 
-def initialize_database():
-    Path(SERVER_REGISTRY_PATH).parent.mkdir(parents=True, exist_ok=True)
-    with database() as connection:
-        connection.execute("PRAGMA journal_mode = WAL")
-        connection.execute("PRAGMA synchronous = NORMAL")
-        connection.execute(
-            """
-            CREATE TABLE IF NOT EXISTS registrations (
-                telegram_user_id INTEGER PRIMARY KEY,
-                telegram_chat_id INTEGER NOT NULL,
-                user_id_hash BLOB NOT NULL UNIQUE,
-                created_at REAL NOT NULL,
-                updated_at REAL NOT NULL
-            )
-            """
-        )
+def notification_id_hash(notification_id):
+    return hashlib.sha256((SERVER_SECRET + notification_id).encode("utf-8")).digest()
 
 
-def user_id_hash(user_id):
-    return hashlib.sha256((SERVER_SECRET + user_id).encode("utf-8")).digest()
-
-
-def register_user(telegram_user_id, telegram_chat_id, user_id):
+def register_user(telegram_user_id, telegram_chat_id, notification_id):
     """Register or rename a user. Return False when the ID belongs to another user."""
     now = time.time()
     try:
@@ -87,18 +74,18 @@ def register_user(telegram_user_id, telegram_chat_id, user_id):
             connection.execute(
                 """
                 INSERT INTO registrations (
-                    telegram_user_id, telegram_chat_id, user_id_hash,
+                    telegram_user_id, telegram_chat_id, notification_id_hash,
                     created_at, updated_at
                 ) VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT(telegram_user_id) DO UPDATE SET
                     telegram_chat_id = excluded.telegram_chat_id,
-                    user_id_hash = excluded.user_id_hash,
+                    notification_id_hash = excluded.notification_id_hash,
                     updated_at = excluded.updated_at
                 """,
                 (
                     telegram_user_id,
                     telegram_chat_id,
-                    user_id_hash(user_id),
+                    notification_id_hash(notification_id),
                     now,
                     now,
                 ),
@@ -108,11 +95,11 @@ def register_user(telegram_user_id, telegram_chat_id, user_id):
     return True
 
 
-def resolve_chat_id(user_id):
+def resolve_chat_id(notification_id):
     with database() as connection:
         row = connection.execute(
-            "SELECT telegram_chat_id FROM registrations WHERE user_id_hash = ?",
-            (user_id_hash(user_id),),
+            "SELECT telegram_chat_id FROM registrations WHERE notification_id_hash = ?",
+            (notification_id_hash(notification_id),),
         ).fetchone()
     return None if row is None else row["telegram_chat_id"]
 
@@ -308,13 +295,13 @@ def registration_reply(update):
     text = message["text"].strip()
     command, separator, argument = text.partition(" ")
     command = command.split("@", 1)[0].lower()
-    user_id = argument.strip() if separator else ""
+    notification_id = argument.strip() if separator else ""
 
     if command == "/register":
-        if not USER_ID_RE.fullmatch(user_id):
+        if not NOTIFICATION_ID_RE.fullmatch(notification_id):
             reply = MSG_INVALID_ID
-        elif register_user(telegram_user_id, chat_id, user_id):
-            reply = MSG_REGISTERED.format(user_id=user_id)
+        elif register_user(telegram_user_id, chat_id, notification_id):
+            reply = MSG_REGISTERED.format(notification_id=notification_id)
         else:
             reply = MSG_ID_TAKEN
     else: # "/start", "/help"
@@ -353,7 +340,12 @@ def main():
     if TELEGRAM_DELIVERY_RATE <= 0 or TELEGRAM_DELIVERY_RATE > 30:
         raise RuntimeError("TELEGRAM_DELIVERY_RATE must be greater than 0 and at most 30")
 
-    initialize_database()
+    if not Path(SERVER_REGISTRY_PATH).is_file():
+        raise RuntimeError(
+            f"Database {SERVER_REGISTRY_PATH} does not exist; "
+            "create it with scripts/server_init_db.sh"
+        )
+
     threading.Thread(target=delivery_loop, name="delivery", daemon=True).start()
     threading.Thread(target=bot_polling_loop, name="bot-polling", daemon=True).start()
 

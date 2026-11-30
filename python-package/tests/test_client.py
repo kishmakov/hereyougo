@@ -18,7 +18,7 @@ class TelegramTests(unittest.TestCase):
         self.assertEqual(request.method, "POST")
         self.assertEqual(
             request.data,
-            b'{"user_id": "alice", "text": "Val accuracy = 0.95"}',
+            b'{"notification_id": "alice", "text": "Val accuracy = 0.95"}',
         )
         self.assertEqual(request.get_header("Content-type"), "application/json")
         self.assertEqual(urlopen.call_args.kwargs, {"timeout": 10})
