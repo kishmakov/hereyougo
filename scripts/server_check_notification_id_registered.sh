@@ -19,7 +19,7 @@ NOTIFICATION_ID="$1"
 NOTIFICATION_ID_HASH="$(printf '%s%s' "${HEREYOUGO_SERVER_SECRET}" "${NOTIFICATION_ID}" | sha256sum | cut -d' ' -f1)"
 
 status=0
-ssh "${SSH_TARGET}" "python3 - '${REMOTE_DATA_DIR}/registry.sqlite3' '${NOTIFICATION_ID_HASH}'" <<'EOF' || status=$?
+ssh "${SSH_TARGET}" "sudo python3 - '${REMOTE_DATA_DIR}/registry.sqlite3' '${NOTIFICATION_ID_HASH}'" <<'EOF' || status=$?
 import sqlite3
 import sys
 
