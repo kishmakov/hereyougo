@@ -1,4 +1,5 @@
 import hashlib
+import heapq
 import json
 import os
 import re
@@ -9,7 +10,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass
+from itertools import count
 from pathlib import Path
+from time import monotonic
 
 import http_api
 
@@ -23,7 +27,6 @@ TELEGRAM_DELIVERY_RATE = float(os.environ["TELEGRAM_DELIVERY_RATE"])
 
 USER_ID_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_-]{2,63}"
 USER_ID_RE = re.compile(USER_ID_PATTERN)
-QUEUE_EVENT = threading.Event()
 
 MSG_ID_DESCRIPTION = (
     "Use 3-64 letters (case-sensitive), numbers, "
@@ -59,7 +62,7 @@ def initialize_database():
     with database() as connection:
         connection.execute("PRAGMA journal_mode = WAL")
         connection.execute("PRAGMA synchronous = NORMAL")
-        connection.executescript(
+        connection.execute(
             """
             CREATE TABLE IF NOT EXISTS registrations (
                 telegram_user_id INTEGER PRIMARY KEY,
@@ -67,26 +70,8 @@ def initialize_database():
                 user_id_hash BLOB NOT NULL UNIQUE,
                 created_at REAL NOT NULL,
                 updated_at REAL NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS notifications (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                chat_id INTEGER NOT NULL,
-                message TEXT NOT NULL,
-                attempts INTEGER NOT NULL DEFAULT 0,
-                available_at REAL NOT NULL,
-                status TEXT NOT NULL DEFAULT 'pending'
-                    CHECK (status IN ('pending', 'sending', 'failed')),
-                last_error TEXT,
-                created_at REAL NOT NULL
-            );
-
-            CREATE INDEX IF NOT EXISTS notifications_pending
-            ON notifications(status, available_at, id);
+            )
             """
-        )
-        connection.execute(
-            "UPDATE notifications SET status = 'pending' WHERE status = 'sending'"
         )
 
 
@@ -132,29 +117,76 @@ def resolve_chat_id(user_id):
     return None if row is None else row["telegram_chat_id"]
 
 
+@dataclass
+class Notification:
+    id: int
+    chat_id: int
+    message: str
+    attempts: int = 0
+
+
+class NotificationQueue:
+    def __init__(self):
+        self._condition = threading.Condition()
+        self._ids = count(1)
+        self._ready = []  # Ordered by notification ID.
+        self._delayed = []  # Ordered by retry time, then notification ID.
+        self._sending = 0
+        self._failed = 0
+
+    def enqueue(self, chat_id, message):
+        with self._condition:
+            notification = Notification(next(self._ids), chat_id, message)
+            heapq.heappush(self._ready, (notification.id, notification))
+            self._condition.notify()
+            return notification.id
+
+    def claim(self, *, block=True):
+        with self._condition:
+            while True:
+                now = monotonic()
+                while self._delayed and self._delayed[0][0] <= now:
+                    _, notification_id, notification = heapq.heappop(self._delayed)
+                    heapq.heappush(self._ready, (notification_id, notification))
+                if self._ready:
+                    self._sending += 1
+                    return heapq.heappop(self._ready)[1]
+                if not block:
+                    return None
+                timeout = self._delayed[0][0] - now if self._delayed else None
+                self._condition.wait(timeout)
+
+    def retry(self, notification, delay):
+        with self._condition:
+            self._sending -= 1
+            heapq.heappush(
+                self._delayed, (monotonic() + delay, notification.id, notification)
+            )
+            self._condition.notify()
+
+    def finish(self, *, failed=False):
+        with self._condition:
+            self._sending -= 1
+            self._failed += int(failed)
+
+    def counts(self):
+        with self._condition:
+            return {
+                "pending": len(self._ready) + len(self._delayed),
+                "sending": self._sending,
+                "failed": self._failed,
+            }
+
+
+NOTIFICATIONS = NotificationQueue()
+
+
 def enqueue_notification(chat_id, message):
-    now = time.time()
-    with database() as connection:
-        cursor = connection.execute(
-            """
-            INSERT INTO notifications (chat_id, message, available_at, created_at)
-            VALUES (?, ?, ?, ?)
-            """,
-            (chat_id, message, now, now),
-        )
-        notification_id = cursor.lastrowid
-    QUEUE_EVENT.set()
-    return notification_id
+    return NOTIFICATIONS.enqueue(chat_id, message)
 
 
 def queue_counts():
-    with database() as connection:
-        rows = connection.execute(
-            "SELECT status, count(*) AS count FROM notifications GROUP BY status"
-        ).fetchall()
-    counts = {"pending": 0, "sending": 0, "failed": 0}
-    counts.update({row["status"]: row["count"] for row in rows})
-    return counts
+    return NOTIFICATIONS.counts()
 
 
 def telegram_api(method, parameters, timeout=10):
@@ -188,56 +220,6 @@ def telegram_api(method, parameters, timeout=10):
 
 def send_telegram_message(chat_id, text):
     telegram_api("sendMessage", {"chat_id": chat_id, "text": text})
-
-
-def claim_notification():
-    with database() as connection:
-        connection.execute("BEGIN IMMEDIATE")
-        notification = connection.execute(
-            """
-            SELECT id, chat_id, message, attempts
-            FROM notifications
-            WHERE status = 'pending' AND available_at <= ?
-            ORDER BY id
-            LIMIT 1
-            """,
-            (time.time(),),
-        ).fetchone()
-        if notification is not None:
-            connection.execute(
-                "UPDATE notifications SET status = 'sending' WHERE id = ?",
-                (notification["id"],),
-            )
-        return notification
-
-
-def retry_notification(notification_id, attempts, error, delay):
-    with database() as connection:
-        connection.execute(
-            """
-            UPDATE notifications
-            SET attempts = ?, available_at = ?, status = 'pending', last_error = ?
-            WHERE id = ?
-            """,
-            (attempts, time.time() + delay, str(error)[:500], notification_id),
-        )
-
-
-def fail_notification(notification_id, attempts, error):
-    with database() as connection:
-        connection.execute(
-            """
-            UPDATE notifications
-            SET attempts = ?, status = 'failed', last_error = ?
-            WHERE id = ?
-            """,
-            (attempts, str(error)[:500], notification_id),
-        )
-
-
-def delete_notification(notification_id):
-    with database() as connection:
-        connection.execute("DELETE FROM notifications WHERE id = ?", (notification_id,))
 
 
 class DeliveryLimiter:
@@ -280,43 +262,31 @@ DELIVERY_LIMITER = DeliveryLimiter(TELEGRAM_DELIVERY_RATE)
 
 
 def delivery_loop():
-
     while True:
+        notification = NOTIFICATIONS.claim()
+        DELIVERY_LIMITER.wait(notification.chat_id)
+        notification.attempts += 1
+        delay = min(300, 2 ** min(notification.attempts, 8))
         try:
-            notification = claim_notification()
-        except sqlite3.Error as exc:
-            print(f"Queue read failed: {exc}", flush=True)
-            time.sleep(1)
-            continue
-        if notification is None:
-            QUEUE_EVENT.clear()
-            QUEUE_EVENT.wait(timeout=0.5)
-            continue
-
-        DELIVERY_LIMITER.wait(notification["chat_id"])
-
-        attempts = notification["attempts"] + 1
-        try:
-            send_telegram_message(notification["chat_id"], notification["message"])
+            send_telegram_message(notification.chat_id, notification.message)
         except TelegramError as exc:
             if exc.error_code in (400, 403, 404):
-                fail_notification(notification["id"], attempts, exc)
+                NOTIFICATIONS.finish(failed=True)
             else:
-                delay = exc.retry_after or min(300, 2 ** min(attempts, 8))
                 if exc.retry_after:
-                    DELIVERY_LIMITER.pause(exc.retry_after)
-                retry_notification(notification["id"], attempts, exc, delay)
+                    delay = exc.retry_after
+                    DELIVERY_LIMITER.pause(delay)
+                NOTIFICATIONS.retry(notification, delay)
             print(f"Telegram delivery failed: {exc}", flush=True)
         except (urllib.error.URLError, TimeoutError) as exc:
-            delay = min(300, 2 ** min(attempts, 8))
-            retry_notification(notification["id"], attempts, exc, delay)
+            NOTIFICATIONS.retry(notification, delay)
             print(f"Telegram delivery failed: {exc}", flush=True)
         except Exception as exc:
-            delay = min(300, 2 ** min(attempts, 8))
-            retry_notification(notification["id"], attempts, exc, delay)
+            NOTIFICATIONS.retry(notification, delay)
             print(f"Unexpected delivery failure: {exc}", flush=True)
         else:
-            delete_notification(notification["id"])
+            NOTIFICATIONS.finish()
+        del notification
 
 
 def registration_reply(update):

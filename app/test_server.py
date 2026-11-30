@@ -1,26 +1,32 @@
+import json
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 from pathlib import Path
-from unittest.mock import patch
+from typing import override
+from unittest.mock import Mock, patch
 
 import http_api
 import server
 
 
 class RegistryTests(unittest.TestCase):
+    @override
     def setUp(self):
         self.temporary_directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary_directory.cleanup)
         self.database_patch = patch.object(
             server,
-            "REGISTRY_DB",
+            "SERVER_REGISTRY_PATH",
             str(Path(self.temporary_directory.name, "registry.sqlite3")),
         )
-        self.secret_patch = patch.object(server, "REGISTRY_SECRET", "test-secret")
+        self.secret_patch = patch.object(server, "SERVER_SECRET", "test-secret")
         self.database_patch.start()
         self.secret_patch.start()
         self.addCleanup(self.database_patch.stop)
         self.addCleanup(self.secret_patch.stop)
+        self.enterContext(patch.object(server, "NOTIFICATIONS", server.NotificationQueue()))
         server.initialize_database()
 
     def test_registration_is_bidirectional_and_unique(self):
@@ -41,17 +47,46 @@ class RegistryTests(unittest.TestCase):
         self.assertIsNone(server.resolve_chat_id("alice"))
         self.assertEqual(server.resolve_chat_id("alice-new"), 202)
 
-    def test_notifications_are_persisted(self):
-        notification_id = server.enqueue_notification(200, "Job finished")
+    def test_notifications_use_memory(self):
+        with server.database() as connection:
+            tables = connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        self.assertEqual([row["name"] for row in tables], ["registrations"])
 
-        notification = server.claim_notification()
-        self.assertEqual(notification["id"], notification_id)
-        self.assertEqual(notification["chat_id"], 200)
-        self.assertEqual(notification["message"], "Job finished")
-        self.assertIsNone(server.claim_notification())
+        with patch.object(server, "database", side_effect=AssertionError("database used")):
+            notification_id = server.enqueue_notification(200, "Job finished")
+            notification = server.NOTIFICATIONS.claim(block=False)
+            self.assertEqual(notification.id, notification_id)
+            self.assertEqual(notification.chat_id, 200)
+            self.assertEqual(notification.message, "Job finished")
+            self.assertIsNone(server.NOTIFICATIONS.claim(block=False))
+            self.assertEqual(
+                server.queue_counts(),
+                {"pending": 0, "sending": 1, "failed": 0},
+            )
+            server.NOTIFICATIONS.finish()
+            self.assertEqual(
+                server.queue_counts(),
+                {"pending": 0, "sending": 0, "failed": 0},
+            )
+
+    def test_retry_waits_until_due_without_blocking_other_messages(self):
+        queue = server.NOTIFICATIONS
+        with patch.object(server, "monotonic", return_value=10) as clock:
+            queue.enqueue(200, "retry me")
+            first = queue.claim(block=False)
+            queue.retry(first, delay=2)
+            self.assertIsNone(queue.claim(block=False))
+            queue.enqueue(201, "send now")
+            self.assertEqual(queue.claim(block=False).message, "send now")
+            queue.finish()
+            clock.return_value = 12
+            self.assertIs(queue.claim(block=False), first)
+            queue.finish(failed=True)
         self.assertEqual(
             server.queue_counts(),
-            {"pending": 0, "sending": 1, "failed": 0},
+            {"pending": 0, "sending": 0, "failed": 1},
         )
 
     def test_register_command_queues_confirmation(self):
@@ -66,7 +101,7 @@ class RegistryTests(unittest.TestCase):
         )
 
         self.assertEqual(server.resolve_chat_id("research-job"), 200)
-        self.assertIn("Registered", server.claim_notification()["message"])
+        self.assertIn("Registered", server.NOTIFICATIONS.claim(block=False).message)
 
     def test_duplicate_id_queues_rejection(self):
         self.assertTrue(server.register_user(100, 200, "research-job"))
@@ -81,7 +116,40 @@ class RegistryTests(unittest.TestCase):
         )
 
         self.assertEqual(server.resolve_chat_id("research-job"), 200)
-        self.assertIn("already taken", server.claim_notification()["message"])
+        self.assertIn("already taken", server.NOTIFICATIONS.claim(block=False).message)
+
+    def test_http_rate_limit_is_per_id_and_concurrent(self):
+        self.assertTrue(server.register_user(100, 200, "alice"))
+        self.assertTrue(server.register_user(101, 201, "bob"))
+        with patch.object(http_api.ThreadingHTTPServer, "__init__", return_value=None):
+            http_server = http_api.NotificationHTTPServer(("localhost", 0), server, 1)
+        self.enterContext(patch.object(http_api.Handler, "log_message"))
+
+        def post(user_id):
+            body = json.dumps({"user_id": user_id, "text": "Job finished"}).encode()
+            request = Mock()
+            request.makefile.return_value = BytesIO(
+                b"POST /telegram HTTP/1.1\r\nContent-Type: application/json\r\n"
+                + f"Content-Length: {len(body)}\r\n\r\n".encode()
+                + body
+            )
+            http_api.Handler(request, ("127.0.0.1", 12345), http_server)
+            response = b"".join(call.args[0] for call in request.sendall.call_args_list)
+            return int(response.split(b" ", 2)[1]), response
+
+        with patch.object(http_api, "monotonic", return_value=100) as clock:
+            with ThreadPoolExecutor(max_workers=4) as executor:
+                responses = list(executor.map(post, ["alice"] * 4))
+            self.assertEqual(sorted(status for status, _ in responses), [202, 429, 429, 429])
+            for status, response in responses:
+                if status == 429:
+                    self.assertIn(b"Retry-After: 1\r\n", response)
+            self.assertEqual(post("bob")[0], 202)
+            clock.return_value += 1
+            self.assertEqual(post("alice")[0], 202)
+
+        self.assertEqual(server.queue_counts()["pending"], 3)
+
 
 class RequestParsingTests(unittest.TestCase):
     def handler(self, content_type):

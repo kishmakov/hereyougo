@@ -8,12 +8,14 @@ source "${ROOT_DIR}/scripts/common.sh"
 : "${HEREYOUGO_SERVER_SECRET:?HEREYOUGO_SERVER_SECRET is not set}"
 : "${HEREYOUGO_BOT_KEY:?HEREYOUGO_BOT_KEY is not set}"
 
-TELEGRAM_DELIVERY_RATE="$(jq -er .telegram_delivery_rate "${ROOT_DIR}/config.json")"
+SERVER_INTAKE_RATE="$(jq -er .server_intake_rate "${ROOT_DIR}/config.json")"
 SERVER_REGISTRY_PATH="$(jq -er .server_registry_path "${ROOT_DIR}/config.json")"
+TELEGRAM_DELIVERY_RATE="$(jq -er .telegram_delivery_rate "${ROOT_DIR}/config.json")"
 TELEGRAM_MAX_MESSAGE_LENGTH="$(jq -er .telegram_max_message_length "${ROOT_DIR}/config.json")"
 
 docker build \
   --build-arg "BOT_KEY=${HEREYOUGO_BOT_KEY}" \
+  --build-arg "SERVER_INTAKE_RATE=${SERVER_INTAKE_RATE}" \
   --build-arg "SERVER_PORT=${HEREYOUGO_SERVER_PORT}" \
   --build-arg "SERVER_REGISTRY_PATH=${SERVER_REGISTRY_PATH}" \
   --build-arg "SERVER_SECRET=${HEREYOUGO_SERVER_SECRET}" \

@@ -1,5 +1,6 @@
 {
   "server_data_dir": "/opt/hereyougo/data",
+  "server_intake_rate": 1,
   "server_registry_path": "/data/registry.sqlite3",
   "telegram_delivery_rate": 25,
   "telegram_max_message_length": 4096

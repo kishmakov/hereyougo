@@ -1,7 +1,12 @@
 import json
 import os
 import sqlite3
+from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from math import ceil, isfinite
+from threading import Lock
+from time import monotonic
+from typing import override
 
 
 SERVER_PORT = int(os.environ["SERVER_PORT"])
@@ -9,9 +14,41 @@ MAX_BODY_SIZE = 64 * 1024
 MAX_MESSAGE_LENGTH = int(os.environ["TELEGRAM_MAX_MESSAGE_LENGTH"])
 
 
+class NotificationHTTPServer(ThreadingHTTPServer):
+    def __init__(self, address, backend, intake_rate):
+        interval = 1.0 / intake_rate if intake_rate > 0 else 0.0
+        if not isfinite(interval) or interval <= 0:
+            raise ValueError("SERVER_INTAKE_RATE must be a positive finite rate")
+        self.backend = backend
+        self._intake_interval = interval
+        self._intake_deadlines = OrderedDict()
+        self._intake_lock = Lock()
+        super().__init__(address, Handler)
+
+    def enqueue(self, user_id, chat_id, text):
+        """Queue the notification; return None, or seconds to wait if rate limited."""
+        key = self.backend.user_id_hash(user_id)
+        with self._intake_lock:
+            now = monotonic()
+            while self._intake_deadlines:
+                oldest_key = next(iter(self._intake_deadlines))
+                if self._intake_deadlines[oldest_key] > now:
+                    break
+                self._intake_deadlines.popitem(last=False)
+
+            deadline = self._intake_deadlines.get(key)
+            if deadline is not None:
+                return ceil(deadline - now)
+
+            self.backend.enqueue_notification(chat_id, text)
+            self._intake_deadlines[key] = monotonic() + self._intake_interval
+            return None
+
+
 class Handler(BaseHTTPRequestHandler):
     """HTTP API. self.server.backend provides the registry and queue functions."""
 
+    @override
     def version_string(self):
         return f"HereYouGo/{self.server.backend.VERSION}"
 
@@ -65,17 +102,13 @@ class Handler(BaseHTTPRequestHandler):
             self._respond(404, {"error": "unknown user_id"})
             return
 
-        try:
-            notification_id = backend.enqueue_notification(chat_id, text)
-        except sqlite3.Error as exc:
-            print(f"Queue write failed: {exc}", flush=True)
-            self._respond(503, {"error": "queue unavailable"})
+        retry_after = self.server.enqueue(user_id, chat_id, text)
+        if retry_after is not None:
+            self._respond(429, {"error": "rate limit exceeded"}, retry_after=retry_after)
             return
-        self._respond(
-            202,
-            {"status": "queued", "notification_id": notification_id},
-        )
+        self._respond(202, {"status": "queued"})
 
+    @override
     def log_message(self, fmt, *args):
         print(f"{self.address_string()} - {fmt % args}", flush=True)
 
@@ -92,11 +125,13 @@ class Handler(BaseHTTPRequestHandler):
         text = str(payload.get("text") or "").strip()
         return user_id, text
 
-    def _respond(self, status, payload):
+    def _respond(self, status, payload, *, retry_after=None):
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        if retry_after is not None:
+            self.send_header("Retry-After", str(retry_after))
         self.end_headers()
         self.wfile.write(body)
 
@@ -104,10 +139,10 @@ class Handler(BaseHTTPRequestHandler):
 def serve(backend):
     """Listen for HTTP requests forever.
 
-    backend must provide VERSION, USER_ID_RE, resolve_chat_id, enqueue_notification
-    and queue_counts.
+    backend must provide VERSION, USER_ID_RE, resolve_chat_id, user_id_hash,
+    enqueue_notification and queue_counts.
     """
-    server = ThreadingHTTPServer(("0.0.0.0", SERVER_PORT), Handler)
-    server.backend = backend
+    intake_rate = float(os.environ["SERVER_INTAKE_RATE"])
+    server = NotificationHTTPServer(("0.0.0.0", SERVER_PORT), backend, intake_rate)
     print(f"Listening on :{SERVER_PORT}", flush=True)
     server.serve_forever()
