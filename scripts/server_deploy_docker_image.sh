@@ -14,6 +14,9 @@ source "${ROOT_DIR}/scripts/common.sh"
 
 SSH_TARGET="${SSH_TARGET:-GC}"
 SERVER_DATA_DIR="$(jq -er .server_data_dir "${ROOT_DIR}/config.json")"
+SERVER_LOG_PATH="$(jq -er .server_log_path "${ROOT_DIR}/config.json")"
+# The log directory is mounted at /log; the server writes to the same file name there.
+CONTAINER_LOG_PATH="/log/$(basename "${SERVER_LOG_PATH}")"
 
 wait_until_running() {
   for _ in $(seq 1 10); do
@@ -64,6 +67,8 @@ ssh "${SSH_TARGET}" "
     --name '${CONTAINER_NAME}' \
     --restart unless-stopped \
     -v '${SERVER_DATA_DIR}:/data' \
+    -v '$(dirname "${SERVER_LOG_PATH}"):/log' \
+    -e 'SERVER_LOG_PATH=${CONTAINER_LOG_PATH}' \
     -p '${HEREYOUGO_SERVER_PORT}:${HEREYOUGO_SERVER_PORT}' \
     '${IMAGE_URI}'
 "

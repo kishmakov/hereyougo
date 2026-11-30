@@ -22,7 +22,7 @@ ENV TELEGRAM_DELIVERY_RATE=${TELEGRAM_DELIVERY_RATE}
 ENV TELEGRAM_MAX_MESSAGE_LENGTH=${TELEGRAM_MAX_MESSAGE_LENGTH}
 
 WORKDIR /app
-COPY app/server.py app/http_api.py /app/
+COPY app/logs.py app/server.py app/http_api.py /app/
 
 VOLUME ["/data"]
 EXPOSE ${SERVER_PORT}

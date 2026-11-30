@@ -1,6 +1,7 @@
 import hashlib
 import heapq
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -19,6 +20,8 @@ import http_api
 
 
 VERSION = "0.0.3"
+
+log = logging.getLogger(__name__)
 
 BOT_KEY = os.environ["BOT_KEY"]
 SERVER_REGISTRY_PATH = os.environ["SERVER_REGISTRY_PATH"]
@@ -261,13 +264,13 @@ def delivery_loop():
                     delay = exc.retry_after
                     DELIVERY_LIMITER.pause(delay)
                 NOTIFICATIONS.retry(notification, delay)
-            print(f"Telegram delivery failed: {exc}", flush=True)
+            log.warning("Telegram delivery failed: %s", exc)
         except (urllib.error.URLError, TimeoutError) as exc:
             NOTIFICATIONS.retry(notification, delay)
-            print(f"Telegram delivery failed: {exc}", flush=True)
-        except Exception as exc:
+            log.warning("Telegram delivery failed: %s", exc)
+        except Exception:
             NOTIFICATIONS.retry(notification, delay)
-            print(f"Unexpected delivery failure: {exc}", flush=True)
+            log.exception("Unexpected delivery failure")
         else:
             NOTIFICATIONS.finish()
         del notification
@@ -320,10 +323,10 @@ def bot_polling_loop():
                 registration_reply(update)
                 offset = update["update_id"] + 1
         except (TelegramError, urllib.error.URLError, TimeoutError) as exc:
-            print(f"Telegram polling failed: {exc}", flush=True)
+            log.warning("Telegram polling failed: %s", exc)
             time.sleep(2)
-        except Exception as exc:
-            print(f"Unexpected polling failure: {exc}", flush=True)
+        except Exception:
+            log.exception("Unexpected polling failure")
             time.sleep(2)
 
 
@@ -344,10 +347,13 @@ def main():
     threading.Thread(target=delivery_loop, name="delivery", daemon=True).start()
     threading.Thread(target=bot_polling_loop, name="bot-polling", daemon=True).start()
 
-    print(f"HereYouGo server {VERSION}", flush=True)
-    print(f"Database: {SERVER_REGISTRY_PATH}", flush=True)
+    log.info("HereYouGo server %s", VERSION)
+    log.info("Database: %s", SERVER_REGISTRY_PATH)
     http_api.serve(sys.modules[__name__])
 
 
 if __name__ == "__main__":
+    import logs
+
+    logs.setup()
     main()

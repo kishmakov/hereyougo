@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import sqlite3
 from collections import OrderedDict
@@ -13,6 +14,8 @@ SERVER_PORT = int(os.environ["SERVER_PORT"])
 MAX_BODY_SIZE = 64 * 1024
 MAX_MESSAGE_LENGTH = int(os.environ["TELEGRAM_MAX_MESSAGE_LENGTH"])
 
+log = logging.getLogger(__name__)
+
 
 class NotificationHTTPServer(ThreadingHTTPServer):
     def __init__(self, address, backend, intake_rate):
@@ -24,6 +27,11 @@ class NotificationHTTPServer(ThreadingHTTPServer):
         self._intake_deadlines = OrderedDict()
         self._intake_lock = Lock()
         super().__init__(address, Handler)
+
+    @override
+    def handle_error(self, request, client_address):
+        # Default prints the traceback to stderr, bypassing logging.
+        log.exception("Unhandled error while serving %s", client_address[0])
 
     def enqueue(self, notification_id, chat_id, text):
         """Queue the notification; return None, or seconds to wait if rate limited."""
@@ -94,8 +102,8 @@ class Handler(BaseHTTPRequestHandler):
 
         try:
             chat_id = backend.resolve_chat_id(notification_id)
-        except sqlite3.Error as exc:
-            print(f"Registry lookup failed: {exc}", flush=True)
+        except sqlite3.Error:
+            log.exception("Registry lookup failed")
             self._respond(503, {"error": "registry unavailable"})
             return
         if chat_id is None:
@@ -110,7 +118,11 @@ class Handler(BaseHTTPRequestHandler):
 
     @override
     def log_message(self, fmt, *args):
-        print(f"{self.address_string()} - {fmt % args}", flush=True)
+        log.info("%s - %s", self.address_string(), fmt % args)
+
+    @override
+    def log_error(self, fmt, *args):
+        log.warning("%s - %s", self.address_string(), fmt % args)
 
     def _notification(self, raw_body):
         if not raw_body:
@@ -144,5 +156,5 @@ def serve(backend):
     """
     intake_rate = float(os.environ["SERVER_INTAKE_RATE"])
     server = NotificationHTTPServer(("0.0.0.0", SERVER_PORT), backend, intake_rate)
-    print(f"Listening on :{SERVER_PORT}", flush=True)
+    log.info("Listening on :%s", SERVER_PORT)
     server.serve_forever()
