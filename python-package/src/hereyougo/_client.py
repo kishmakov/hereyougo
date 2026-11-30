@@ -3,7 +3,7 @@
 import json
 import urllib.request
 
-from ._server import HOST, PORT  # generated at build time by setup.py
+from ._server import HOST, MAX_MESSAGE_LENGTH, PORT  # generated at build time by setup.py
 
 
 def telegram(
@@ -13,7 +13,7 @@ def telegram(
 
     Args:
         notification_id: The registered recipient's ID.
-        message: The message text to send (max length 4096 characters).
+        message: Text to send, clipped to 4096 characters (Telegram's limit).
         timeout: The network timeout in seconds. Defaults to 10.
         raise_: Propagate exceptions if true. Defaults to false.
 
@@ -25,7 +25,9 @@ def telegram(
     try:
         request = urllib.request.Request(
             f"http://{HOST}:{PORT}/telegram",
-            data=json.dumps({"notification_id": notification_id, "text": message}).encode("utf-8"),
+            data=json.dumps(
+                {"notification_id": notification_id, "text": message[:MAX_MESSAGE_LENGTH]}
+            ).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",
         )

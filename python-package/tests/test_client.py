@@ -37,6 +37,14 @@ class TelegramTests(unittest.TestCase):
 
         self.assertIs(raised.exception, error)
 
+    @patch("hereyougo._client.MAX_MESSAGE_LENGTH", 5)
+    @patch("urllib.request.urlopen")
+    def test_long_message_is_clipped(self, urlopen):
+        hereyougo.telegram("alice", "abcdefgh")
+
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.data, b'{"notification_id": "alice", "text": "abcde"}')
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -20,6 +20,8 @@ PACKAGE_DIR="${ROOT_DIR}/python-package"
 # Baked into the package by setup.py.
 : "${HEREYOUGO_SERVER_IP:?HEREYOUGO_SERVER_IP is not set}"
 : "${HEREYOUGO_SERVER_PORT:?HEREYOUGO_SERVER_PORT is not set}"
+TELEGRAM_MAX_MESSAGE_LENGTH="$(jq -er .telegram_max_message_length "${ROOT_DIR}/config.json")"
+export TELEGRAM_MAX_MESSAGE_LENGTH
 token_name="${!token_name_var:?${token_name_var} is not set}"
 token_value="${!token_value_var:?${token_value_var} is not set}"
 
@@ -41,7 +43,7 @@ echo "==> Testing built wheel"
 # Run outside the source tree so the installed wheel is what gets tested.
 (
   cd "${WORK_DIR}"
-  "${PYTHON}" -c 'import hereyougo._server as s; assert s.HOST and s.PORT, "server address not baked"'
+  "${PYTHON}" -c 'import hereyougo._server as s; assert s.HOST and s.PORT and s.MAX_MESSAGE_LENGTH, "server settings not baked"'
   "${PYTHON}" -m unittest discover -s "${PACKAGE_DIR}/tests" -t "${PACKAGE_DIR}/tests" -v
 )
 
