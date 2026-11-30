@@ -19,7 +19,7 @@ from time import monotonic
 import http_api
 
 
-VERSION = "0.0.3"
+VERSION = "0.1"
 
 log = logging.getLogger(__name__)
 
