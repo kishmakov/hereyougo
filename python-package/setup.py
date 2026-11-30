@@ -16,8 +16,7 @@ class BuildPyWithServer(build_py):
         port = os.environ.get("HEREYOUGO_SERVER_PORT")
         if not host or not port:
             raise SystemExit(
-                "HEREYOUGO_SERVER_IP and HEREYOUGO_SERVER_PORT must be set to build "
-                "hereyougo"
+                "HEREYOUGO_SERVER_IP and HEREYOUGO_SERVER_PORT must be set at build machine"
             )
         target = Path(self.build_lib, "hereyougo", "_server.py")
         target.write_text(f"HOST = {host!r}\nPORT = {int(port)}\n")

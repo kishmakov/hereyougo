@@ -4,7 +4,7 @@ import sqlite3
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
-PORT = int(os.environ.get("HEREYOUGO_SERVER_PORT", "8080"))
+PORT = int(os.environ["HEREYOUGO_SERVER_PORT"])
 MAX_BODY_SIZE = 64 * 1024
 MAX_TEXT_LENGTH = 4096
 

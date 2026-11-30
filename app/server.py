@@ -16,12 +16,12 @@ import http_api
 
 VERSION = "0.0.3"
 
-BOT_KEY = os.environ.get("HEREYOUGO_BOT_KEY", "")
-REGISTRY_SECRET = os.environ.get("HEREYOUGO_SERVER_SECRET", "")
+BOT_KEY = os.environ["HEREYOUGO_BOT_KEY"]
+REGISTRY_SECRET = os.environ["HEREYOUGO_SERVER_SECRET"]
 
 REGISTRY_DB = "/data/registry.sqlite3"
-DELIVERY_RATE = float(os.environ.get("DELIVERY_RATE", "25"))
-DELIVERY_WORKERS = int(os.environ.get("DELIVERY_WORKERS", "8"))
+DELIVERY_RATE = float(os.environ["DELIVERY_RATE"])
+DELIVERY_WORKERS = int(os.environ["DELIVERY_WORKERS"])
 
 USER_ID_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_-]{2,63}"
 USER_ID_RE = re.compile(USER_ID_PATTERN)

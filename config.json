@@ -1,4 +1,5 @@
 {
-  "remote_env_file": "/opt/hereyougo/hereyougo.env",
-  "remote_data_dir": "/opt/hereyougo/data"
+  "server_data_dir": "/opt/hereyougo/data",
+  "delivery_rate": 25,
+  "delivery_workers": 8
 }

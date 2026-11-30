@@ -7,7 +7,7 @@ set -euo pipefail
 
 SSH_TARGET="${SSH_TARGET:-GC}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REMOTE_DATA_DIR="${REMOTE_DATA_DIR:-$(jq -r .remote_data_dir "${ROOT_DIR}/config.json")}"
+REMOTE_DATA_DIR="${REMOTE_DATA_DIR:-$(jq -r .server_data_dir "${ROOT_DIR}/config.json")}"
 
 if [[ $# -ne 1 ]]; then
   echo "Usage: $0 <user_id>" >&2
