@@ -13,6 +13,7 @@ SERVER_REGISTRY_PATH="$(jq -er .server_registry_path "${ROOT_DIR}/config.json")"
 TELEGRAM_DELIVERY_RATE="$(jq -er .telegram_delivery_rate "${ROOT_DIR}/config.json")"
 TELEGRAM_MAX_MESSAGE_LENGTH="$(jq -er .telegram_max_message_length "${ROOT_DIR}/config.json")"
 
+# Build
 docker build \
   --build-arg "BOT_KEY=${HEREYOUGO_BOT_KEY}" \
   --build-arg "SERVER_INTAKE_RATE=${SERVER_INTAKE_RATE}" \
@@ -24,3 +25,18 @@ docker build \
   -t "${IMAGE_URI}" \
   "${ROOT_DIR}"
 echo "Built ${IMAGE_URI}"
+
+# Push
+if ! gcloud artifacts repositories describe "${REPOSITORY}" \
+  --location="${REGION}" \
+  --project="${HEREYOUGO_PROJECT_ID}" >/dev/null 2>&1; then
+  gcloud artifacts repositories create "${REPOSITORY}" \
+    --repository-format=docker \
+    --location="${REGION}" \
+    --project="${HEREYOUGO_PROJECT_ID}" \
+    --description="HereYouGo Docker images"
+fi
+
+gcloud auth configure-docker "${REGISTRY}" --quiet
+docker push "${IMAGE_URI}"
+echo "Pushed ${IMAGE_URI}"
