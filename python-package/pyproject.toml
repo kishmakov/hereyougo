@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "hereyougo"
 dynamic = ["version"]
-description = "Send a Telegram notification from your Python code"
+description = "Get Telegram updates from your Python code."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
