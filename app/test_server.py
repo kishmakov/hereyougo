@@ -204,7 +204,13 @@ class RegistryTests(unittest.TestCase):
                     unknown = self.post(http_server, "missing-id")
                 self.assertEqual(unknown, known)
                 self.assertEqual(unknown[0], expected_status)
-                self.assertEqual([record.getMessage() for record in logs.records], ["Notification ID was not found"])
+                messages = [record.getMessage() for record in logs.records]
+                self.assertEqual(messages[0], "Notification ID missing-id was not found")
+                if expected_status == 202:
+                    self.assertEqual(len(messages), 1)
+                else:
+                    self.assertEqual(len(messages), 2)
+                    self.assertTrue(messages[1].startswith("Rejected request from 127.0.0.1: 429 "))
             self.assertEqual(self.request(http_server, "GET /health"), health_before)
         self.assertEqual(server.NOTIFICATIONS.claim(block=False).chat_id, 200)
         self.assertIsNone(server.NOTIFICATIONS.claim(block=False))

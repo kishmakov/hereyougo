@@ -12,6 +12,7 @@ from typing import override
 
 SERVER_PORT = int(os.environ["SERVER_PORT"])
 MAX_BODY_SIZE = 64 * 1024
+MAX_LOGGED_BODY = 256  # Bytes of a rejected request body kept in the log.
 MAX_MESSAGE_LENGTH = int(os.environ["TELEGRAM_MAX_MESSAGE_LENGTH"])
 
 log = logging.getLogger(__name__)
@@ -55,7 +56,13 @@ class NotificationHTTPServer(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    """HTTP API. self.server.backend provides the registry and queue functions."""
+    """HTTP API. self.server.backend provides the registry and queue functions.
+
+    The client library sends only well-formed requests, so every rejection is
+    logged as a warning: they are a sign of probing or abuse.
+    """
+
+    _raw_body = b""
 
     @override
     def version_string(self):
@@ -89,8 +96,8 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         backend = self.server.backend
-        raw_body = self.rfile.read(length)
-        notification_id, text = self._notification(raw_body)
+        self._raw_body = self.rfile.read(length)
+        notification_id, text = self._notification(self._raw_body)
         if not notification_id or not backend.NOTIFICATION_ID_RE.fullmatch(notification_id):
             self._respond(400, {"error": "invalid or missing notification_id"})
             return
@@ -98,8 +105,8 @@ class Handler(BaseHTTPRequestHandler):
             self._respond(400, {"error": "empty notification"})
             return
         if len(text) > MAX_MESSAGE_LENGTH:
-            self._respond(400, {"error": f"notification exceeds {MAX_MESSAGE_LENGTH} characters"})
-            return
+            log.info(f"Message for notification ID {notification_id} was truncated from {len(text)} to {MAX_MESSAGE_LENGTH} characters")
+            text = text[:MAX_MESSAGE_LENGTH]
 
         try:
             chat_id = backend.resolve_chat_id(notification_id)
@@ -117,12 +124,24 @@ class Handler(BaseHTTPRequestHandler):
         self._respond(202, {"status": "queued"})
 
     @override
+    def log_request(self, code="-", size="-"):
+        # Rejections are logged with their reason by _respond and log_error instead.
+        if code < 400:
+            super().log_request(code, size)
+
+    @override
     def log_message(self, fmt, *args):
         log.info("%s - %s", self.address_string(), fmt % args)
 
     @override
     def log_error(self, fmt, *args):
-        log.warning("%s - %s", self.address_string(), fmt % args)
+        # Malformed HTTP, unsupported methods and timeouts, before any do_* handler runs.
+        log.warning(
+            "Rejected request from %s: %s, request line %r",
+            self.address_string(),
+            fmt % args,
+            getattr(self, "requestline", ""),
+        )
 
     def _notification(self, raw_body):
         if not raw_body:
@@ -138,6 +157,16 @@ class Handler(BaseHTTPRequestHandler):
         return notification_id, text
 
     def _respond(self, status, payload, *, retry_after=None):
+        if status >= 400:
+            log.warning(
+                "Rejected request from %s: %d %s, request line %r, User-Agent %r, body %r",
+                self.address_string(),
+                status,
+                payload.get("error"),
+                self.requestline,
+                self.headers.get("User-Agent"),
+                self._raw_body[:MAX_LOGGED_BODY],
+            )
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
