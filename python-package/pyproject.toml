@@ -13,6 +13,11 @@ authors = [
   { name = "KiShmakov" },
 ]
 
+[project.urls]
+Homepage = "https://github.com/kishmakov/hereyougo"
+Repository = "https://github.com/kishmakov/hereyougo"
+Issues = "https://github.com/kishmakov/hereyougo/issues"
+
 [tool.setuptools.dynamic]
 version = { attr = "hereyougo.__version__" }
 
