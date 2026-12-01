@@ -41,7 +41,9 @@ class RegistryTests(unittest.TestCase):
         create_database(server.SERVER_REGISTRY_PATH)
 
     def test_registration_is_bidirectional_and_unique(self):
-        self.assertTrue(server.register_user(200, "alice"))
+        with self.assertLogs(server.log, level="INFO") as logs:
+            self.assertTrue(server.register_user(200, "alice"))
+        self.assertEqual(logs.records[0].getMessage(), "Registered Telegram chat 200")
         self.assertEqual(server.resolve_chat_id("alice"), 200)
 
         with server.database() as connection:
@@ -51,7 +53,8 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(len(stored_hash), 32)
         self.assertNotIn(b"alice", stored_hash)
 
-        self.assertFalse(server.register_user(201, "alice"))
+        with self.assertNoLogs(server.log, level="INFO"):
+            self.assertFalse(server.register_user(201, "alice"))
         self.assertEqual(server.resolve_chat_id("alice"), 200)
 
         self.assertTrue(server.register_user(200, "alice-new"))
@@ -144,14 +147,17 @@ class RegistryTests(unittest.TestCase):
             }
         }
 
-        server.registration_reply(update)
+        with self.assertLogs(server.log, level="INFO") as logs:
+            server.registration_reply(update)
+        self.assertEqual(logs.records[0].getMessage(), "Unregistered Telegram chat 200")
         self.assertIsNone(server.resolve_chat_id("alice"))
         self.assertEqual(server.resolve_chat_id("bob"), 201)
         self.assertEqual(
             server.NOTIFICATIONS.claim(block=False).message, server.MSG_UNREGISTERED
         )
 
-        server.registration_reply(update)
+        with self.assertNoLogs(server.log, level="INFO"):
+            server.registration_reply(update)
         self.assertEqual(
             server.NOTIFICATIONS.claim(block=False).message, server.MSG_NOT_REGISTERED
         )

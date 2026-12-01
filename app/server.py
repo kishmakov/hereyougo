@@ -19,7 +19,7 @@ from time import monotonic
 import http_api
 
 
-VERSION = "0.1"
+VERSION = "0.1.1"
 
 log = logging.getLogger(__name__)
 
@@ -98,6 +98,7 @@ def register_user(telegram_chat_id, notification_id):
             )
     except sqlite3.IntegrityError:
         return False
+    log.info("Registered Telegram chat %s", telegram_chat_id)
     return True
 
 
@@ -107,7 +108,10 @@ def unregister_user(telegram_chat_id):
         result = connection.execute(
             "DELETE FROM registrations WHERE telegram_chat_id = ?", (telegram_chat_id,)
         )
-        return result.rowcount == 1
+    removed = result.rowcount == 1
+    if removed:
+        log.info("Unregistered Telegram chat %s", telegram_chat_id)
+    return removed
 
 
 def resolve_chat_id(notification_id):
