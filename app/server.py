@@ -37,7 +37,8 @@ MSG_ID_DESCRIPTION = (
 )
 MSG_HELP = (
     "/register <id> — Choose or update your unique notification ID\n"
-    "/unregister — Remove your notification ID from bot’s registry\n\n"
+    "/unregister — Remove your notification ID from bot’s registry\n"
+    "/status — Check if the server is online\n\n"
     + MSG_ID_DESCRIPTION
 )
 MSG_PRIVATE_CHAT_ONLY = "Registration is only available in a private chat."
@@ -323,6 +324,8 @@ def registration_reply(update):
             reply = MSG_ID_TAKEN
     elif command == "/unregister":
         reply = MSG_UNREGISTERED if unregister_user(chat_id) else MSG_NOT_REGISTERED
+    elif command == "/status":
+        reply = "HereYouGo is online."
     else: # "/start", "/help"
         reply = MSG_HELP
 

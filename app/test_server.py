@@ -123,6 +123,16 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(server.resolve_chat_id("research-job"), 200)
         self.assertIn("Registered", server.NOTIFICATIONS.claim(block=False).message)
 
+    def test_status_command_works_without_registration(self):
+        for command in ("/status", "/status@HereYouGoBot"):
+            server.registration_reply(
+                {"message": {"text": command, "chat": {"id": 200, "type": "private"}}}
+            )
+            reply = server.NOTIFICATIONS.claim(block=False)
+            self.assertEqual(reply.chat_id, 200)
+            self.assertEqual(reply.message, "HereYouGo is online.")
+            server.NOTIFICATIONS.finish()
+
     def test_duplicate_id_queues_rejection(self):
         self.assertTrue(server.register_user(200, "research-job"))
         server.registration_reply(
@@ -199,11 +209,21 @@ class RegistryTests(unittest.TestCase):
         response = self.request(http_server, "POST /telegram", body)
         return int(response.split(b" ", 2)[1]), response
 
+    def test_status_replaces_health(self):
+        http_server = self.http_server()
+        response = self.request(http_server, "GET /status")
+        headers, body = response.split(b"\r\n\r\n")
+        self.assertTrue(headers.startswith(b"HTTP/1.0 200 "))
+        self.assertEqual(json.loads(body), {"status": "ok"})
+        with self.assertLogs(http_api.log, level="WARNING"):
+            old_response = self.request(http_server, "GET /health")
+        self.assertTrue(old_response.startswith(b"HTTP/1.0 404 "))
+
     def test_unknown_id_is_silently_discarded(self):
         self.assertTrue(server.register_user(200, "alice"))
         http_server = self.http_server()
         with patch.object(http_api, "monotonic", return_value=100), patch("time.time", return_value=100):
-            health_before = self.request(http_server, "GET /health")
+            status_before = self.request(http_server, "GET /status")
             for expected_status in (202, 429):
                 known = self.post(http_server, "alice")
                 with self.assertLogs(http_api.log, level="INFO") as logs:
@@ -217,7 +237,7 @@ class RegistryTests(unittest.TestCase):
                 else:
                     self.assertEqual(len(messages), 2)
                     self.assertTrue(messages[1].startswith("Rejected request from 127.0.0.1: 429 "))
-            self.assertEqual(self.request(http_server, "GET /health"), health_before)
+            self.assertEqual(self.request(http_server, "GET /status"), status_before)
         self.assertEqual(server.NOTIFICATIONS.claim(block=False).chat_id, 200)
         self.assertIsNone(server.NOTIFICATIONS.claim(block=False))
 

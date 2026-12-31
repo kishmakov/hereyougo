@@ -17,3 +17,4 @@ telegram("notification-id", "Training finished”)
 
 /register    Choose or update your unique notification ID
 /unregister  Remove your notification ID from bot’s registry
+/status      Check if the server is online

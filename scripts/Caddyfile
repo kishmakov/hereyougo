@@ -1,0 +1,35 @@
+# Run Caddy with host networking and persistent /data. Set STATUS_HOST to
+# the VM's sslip.io name and SERVER_PORT to the published application port.
+{
+	admin off
+	# TCP 443 belongs to mtg on this VM.
+	https_port 8443
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+	}
+}
+
+http://{$STATUS_HOST} {
+	redir /status https://{$STATUS_HOST}:8443/status 308
+	respond 404
+}
+
+{$STATUS_HOST} {
+	tls {
+		issuer acme https://acme-v02.api.letsencrypt.org/directory {
+			disable_tlsalpn_challenge
+		}
+	}
+
+	@status {
+		method GET
+		path /status
+	}
+	handle @status {
+		header Access-Control-Allow-Origin https://kishmakov.github.io
+		header Cache-Control no-store
+		reverse_proxy 127.0.0.1:{$SERVER_PORT}
+	}
+	respond 404
+}

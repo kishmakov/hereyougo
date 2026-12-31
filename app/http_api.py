@@ -69,7 +69,7 @@ class Handler(BaseHTTPRequestHandler):
         return f"HereYouGo/{self.server.backend.VERSION}"
 
     def do_GET(self):
-        if self.path == "/health":
+        if self.path == "/status":
             # Public queue counts would expose which submissions reached the queue.
             self._respond(200, {"status": "ok"})
             return
