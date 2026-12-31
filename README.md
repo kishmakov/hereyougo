@@ -9,3 +9,5 @@
 
    telegram("notification-id", "Training finished")
    ```
+
+[Server status](https://kishmakov.github.io/hyg/)
